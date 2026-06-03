@@ -1,0 +1,54 @@
+# 万能视频下载器（VidGrab）
+
+公网可用的在线视频解析与下载工具。前后端自主实现，下载引擎基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)。
+
+## 功能（P0）
+
+- 粘贴链接解析视频信息（标题、封面、时长、清晰度列表）
+- 直链优先下载，失败时服务端代理下载
+- 响应式页面，支持手机浏览器
+- 参考 [AI 绘图提示词站](https://ai.codefather.cn/painting) 的蓝白付费导向 UI
+
+## 合规声明
+
+本项目仅供技术学习与研究。请仅下载您拥有版权或已获合法授权的内容，并遵守当地法律法规及各平台服务条款。开发者不对用户使用行为承担法律责任。
+
+## 快速开始
+
+### 前置条件
+
+- Python >= 3.10
+- Node.js >= 18
+- [ffmpeg](https://ffmpeg.org/)（音视频合并）
+
+### 后端
+
+```bash
+cd backend
+pip install -r requirements.txt
+cp .env.example .env
+python main.py
+```
+
+API 默认：`http://127.0.0.1:8000`
+
+### 前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+访问：`http://localhost:5173`
+
+## 文档
+
+- [需求分析](./docs/需求分析.md)
+- [方案设计](./docs/方案设计.md)
+- [本地运行与部署指南](./docs/本地运行与部署指南.md)
+
+## 技术栈
+
+- 后端：FastAPI + yt-dlp
+- 前端：Vue 3 + Vite + Tailwind CSS 4
