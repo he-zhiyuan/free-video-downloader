@@ -1,8 +1,15 @@
 import axios from 'axios'
 
+/** 解析：一般 < 30s，给 3 分钟余量 */
 const api = axios.create({
   baseURL: '/api',
-  timeout: 120000,
+  timeout: 180000,
+})
+
+/** 服务端下载+合并：大视频可能 5～15 分钟，单独放宽超时 */
+const downloadApi = axios.create({
+  baseURL: '/api',
+  timeout: 0,
 })
 
 export async function parseVideo(url) {
@@ -16,7 +23,7 @@ export async function getDirectUrl(url, formatId) {
 }
 
 export async function downloadViaServer(url, formatId) {
-  return api.post(
+  return downloadApi.post(
     '/download',
     { url, format_id: formatId },
     { responseType: 'blob' },

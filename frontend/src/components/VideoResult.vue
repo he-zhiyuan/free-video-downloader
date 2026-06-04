@@ -48,7 +48,8 @@ async function handleDownload() {
       }
     }
 
-    downloadMsg.value = '正在服务器下载并合并音视频，请稍候（时间较长属正常）…'
+    downloadMsg.value =
+      '正在服务器下载并合并音视频（视清晰度与网速，可能需要数分钟，请勿关闭页面）…'
     const response = await downloadViaServer(props.url, formatId)
     const cd = response.headers['content-disposition']
     let filename = `${props.data.title || 'video'}.mp4`
@@ -66,10 +67,13 @@ async function handleDownload() {
     downloadMsg.value = '下载完成'
   } catch (err) {
     const detail = err.response?.data?.detail
-    downloadMsg.value =
-      (typeof detail === 'object' && detail?.error) ||
-      err.message ||
-      '下载失败，请换清晰度或稍后重试'
+    const isTimeout =
+      err.code === 'ECONNABORTED' || /timeout/i.test(err.message || '')
+    downloadMsg.value = isTimeout
+      ? '请求超时。请改选更低清晰度（如 720p）后重试，或检查网络与后端是否在运行。'
+      : (typeof detail === 'object' && detail?.error) ||
+        err.message ||
+        '下载失败，请换清晰度或稍后重试'
   } finally {
     downloading.value = false
   }
@@ -118,6 +122,12 @@ async function handleDownload() {
 
           <div class="mt-6">
             <label class="mb-2 block text-sm font-medium text-text-primary">选择清晰度</label>
+            <p
+              v-if="data.quality_note"
+              class="mb-2 rounded-lg bg-primary-light px-3 py-2 text-xs leading-relaxed text-primary"
+            >
+              {{ data.quality_note }}
+            </p>
             <select
               v-model="selectedFormat"
               class="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"

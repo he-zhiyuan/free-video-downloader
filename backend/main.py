@@ -13,19 +13,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from downloader import VideoDownloader
+from downloader import VideoDownloader, format_user_error, normalize_url
 
 DOWNLOAD_DIR = os.getenv("DOWNLOAD_DIR") or os.path.join(
     os.path.dirname(__file__), "downloads"
 )
 COOKIE_FILE = os.getenv("YTDLP_COOKIE_FILE") or None
+COOKIES_FROM_BROWSER = os.getenv("YTDLP_COOKIES_FROM_BROWSER") or None
 CORS_ORIGINS = [
     o.strip()
     for o in (os.getenv("CORS_ORIGINS") or "http://localhost:5173,http://127.0.0.1:5173").split(",")
     if o.strip()
 ]
 
-downloader = VideoDownloader(download_dir=DOWNLOAD_DIR, cookiefile=COOKIE_FILE)
+downloader = VideoDownloader(
+    download_dir=DOWNLOAD_DIR,
+    cookiefile=COOKIE_FILE,
+    cookies_from_browser=COOKIES_FROM_BROWSER,
+)
 
 
 @asynccontextmanager
@@ -74,40 +79,43 @@ async def health_check():
 
 @app.post("/api/parse")
 async def parse_video(req: ParseRequest):
+    url = normalize_url(req.url)
     try:
         loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, downloader.parse_video, req.url.strip())
+        result = await loop.run_in_executor(None, downloader.parse_video, url)
         return {"success": True, "data": result}
     except Exception as e:
         raise HTTPException(
             status_code=400,
-            detail={"success": False, "error": f"解析失败: {str(e)}"},
+            detail={"success": False, "error": format_user_error(e, url)},
         )
 
 
 @app.post("/api/direct-url")
 async def get_direct_url(req: DownloadRequest):
+    url = normalize_url(req.url)
     try:
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
-            None, downloader.get_direct_url, req.url.strip(), req.format_id
+            None, downloader.get_direct_url, url, req.format_id
         )
         return {"success": True, "data": result}
     except Exception as e:
         raise HTTPException(
             status_code=400,
-            detail={"success": False, "error": f"获取直链失败: {str(e)}"},
+            detail={"success": False, "error": format_user_error(e, url)},
         )
 
 
 @app.post("/api/download")
 async def download_video(req: DownloadRequest):
+    url = normalize_url(req.url)
     try:
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(
             None,
             downloader.download_video,
-            req.url.strip(),
+            url,
             req.format_id,
         )
         filepath = result["filepath"]
@@ -123,7 +131,7 @@ async def download_video(req: DownloadRequest):
     except Exception as e:
         raise HTTPException(
             status_code=400,
-            detail={"success": False, "error": f"下载失败: {str(e)}"},
+            detail={"success": False, "error": format_user_error(e, url)},
         )
 
 

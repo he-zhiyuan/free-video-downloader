@@ -4,8 +4,10 @@
 
 ## 功能（P0）
 
-- 粘贴链接解析视频信息（标题、封面、时长、清晰度列表）
-- 直链优先下载，失败时服务端代理下载
+- 粘贴链接解析视频信息（标题、封面、时长、清晰度列表与预估大小）
+- YouTube / B 站等：服务端下载并合并音视频（避免直链无声音）
+- 其他平台：直链优先，失败时服务端代理下载
+- B 站 720P / 1080P：需配置 `backend/cookies.txt`（见运行指南）
 - 响应式页面，支持手机浏览器
 - 参考 [AI 绘图提示词站](https://ai.codefather.cn/painting) 的蓝白付费导向 UI
 
@@ -27,6 +29,7 @@
 cd backend
 pip install -r requirements.txt
 cp .env.example .env
+# B 站高清：配置 cookies.txt 与 YTDLP_COOKIE_FILE，见 docs/本地运行与部署指南.md
 python main.py
 ```
 

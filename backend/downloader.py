@@ -1,8 +1,9 @@
 import os
 import re
 from typing import Any
-
 import yt_dlp
+
+_BILIBILI_REFERER = "https://www.bilibili.com/"
 
 
 def _human_size(num: int | None) -> str:
@@ -27,38 +28,168 @@ def _platform_name(url: str, extractor: str | None) -> str:
     return extractor or "Unknown"
 
 
+def normalize_url(url: str) -> str:
+    """统一 B 站等链接格式，减少解析失败。"""
+    u = url.strip()
+    if "bilibili.com" in u and "www.bilibili.com" not in u:
+        u = u.replace("://bilibili.com", "://www.bilibili.com")
+        u = u.replace("://m.bilibili.com", "://www.bilibili.com")
+    return u
+
+
+def strip_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def format_user_error(exc: Exception, url: str) -> str:
+    msg = strip_ansi(str(exc))
+    if "cookie database" in msg.lower():
+        return (
+            "无法读取浏览器 Cookie（请关闭该浏览器后重试，或改用 edge / firefox，"
+            "或导出 cookies.txt 设置 YTDLP_COOKIE_FILE）。"
+        )
+    if "412" in msg and "bilibili" in url.lower():
+        return (
+            "B站反爬拦截(HTTP 412)。请执行 pip install -U yt-dlp 并重启后端；"
+            "若仍失败，在 backend/.env 设置 YTDLP_COOKIES_FROM_BROWSER=edge，"
+            "并先在浏览器打开 bilibili.com（Chrome 需关闭后再读 Cookie）。"
+        )
+    if "bilibili" in url.lower() and ("401" in msg or "352" in msg or "login" in msg.lower()):
+        return "B站需要登录态，请配置浏览器 Cookie 后重试（见 .env.example）。"
+    return msg
+
+
 class VideoDownloader:
     """yt-dlp thin wrapper for parse / direct-url / download."""
 
-    def __init__(self, download_dir: str | None = None, cookiefile: str | None = None):
+    def __init__(
+        self,
+        download_dir: str | None = None,
+        cookiefile: str | None = None,
+        cookies_from_browser: str | None = None,
+    ):
         base = os.path.dirname(os.path.abspath(__file__))
         self.download_dir = download_dir or os.path.join(base, "downloads")
         os.makedirs(self.download_dir, exist_ok=True)
         self.cookiefile = cookiefile
+        self.cookies_from_browser = cookies_from_browser
 
-    def _base_opts(self, download: bool = False) -> dict[str, Any]:
+    def _is_bilibili(self, url: str) -> bool:
+        return "bilibili.com" in url.lower()
+
+    def _base_opts(self, download: bool = False, url: str | None = None) -> dict[str, Any]:
         opts: dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
             "user_agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
         }
+        if url and self._is_bilibili(url):
+            opts["http_headers"] = {
+                "Referer": _BILIBILI_REFERER,
+                "Origin": "https://www.bilibili.com",
+            }
         if download:
             opts.update({
                 "outtmpl": os.path.join(self.download_dir, "%(title).200B [%(id)s].%(ext)s"),
                 "merge_output_format": "mp4",
+                "concurrent_fragment_downloads": 4,
+                "retries": 3,
             })
         if self.cookiefile and os.path.isfile(self.cookiefile):
             opts["cookiefile"] = self.cookiefile
+        elif self.cookies_from_browser:
+            browser = self.cookies_from_browser.strip().lower()
+            opts["cookiesfrombrowser"] = (browser,)
         return opts
+
+    def _has_auth_cookies(self) -> bool:
+        if self.cookiefile and os.path.isfile(self.cookiefile):
+            return True
+        return bool(self.cookies_from_browser)
+
+    def _estimate_size_at_height(self, formats: list[dict], height: int) -> int | None:
+        """B 站音视频分离：估算某清晰度「视频轨 + 音频轨」合计大小。"""
+        best_video = None
+        best_audio = None
+        for f in formats:
+            vcodec = f.get("vcodec")
+            acodec = f.get("acodec")
+            h = int(f.get("height") or 0)
+            if vcodec and vcodec != "none" and h == height:
+                if not best_video or (f.get("tbr") or 0) > (best_video.get("tbr") or 0):
+                    best_video = f
+            if acodec and acodec != "none" and (not vcodec or vcodec == "none"):
+                rate = f.get("abr") or f.get("tbr") or 0
+                if not best_audio or rate > (best_audio.get("abr") or best_audio.get("tbr") or 0):
+                    best_audio = f
+        total = 0
+        found = False
+        for part in (best_video, best_audio):
+            if not part:
+                continue
+            size = part.get("filesize") or part.get("filesize_approx")
+            if size:
+                total += int(size)
+                found = True
+        return total if found else None
+
+    def _make_format_label(
+        self,
+        height: int,
+        ext: str,
+        *,
+        has_audio_note: bool = False,
+        size: int | None = None,
+        title: str | None = None,
+    ) -> str:
+        if title:
+            base = title
+        elif height:
+            base = f"{height}p {ext.upper()}"
+        else:
+            base = ext.upper()
+        if has_audio_note:
+            base += " · 含音频"
+        if size:
+            base += f" ({_human_size(size)})"
+        return base
+
+    def _bilibili_quality_presets(self, formats: list[dict]) -> list[dict]:
+        """B 站高清流需登录 Cookie；用 format 筛选器在下载时选取最高可用画质。"""
+        presets = [
+            (1080, "bestvideo[height<=1080]+bestaudio/best", "1080P 高清"),
+            (720, "bestvideo[height<=720]+bestaudio/best", "720P 高清"),
+            (480, "bestvideo[height<=480]+bestaudio/best", "480P 标清"),
+            (360, "bestvideo[height<=360]+bestaudio/best", "360P 流畅"),
+        ]
+        items = []
+        for h, fid, title in presets:
+            size = self._estimate_size_at_height(formats, h)
+            items.append({
+                "format_id": fid,
+                "ext": "mp4",
+                "resolution": f"{h}p",
+                "height": h,
+                "filesize": size,
+                "filesize_approx": size,
+                "vcodec": "avc1",
+                "acodec": "aac",
+                "label": self._make_format_label(
+                    h, "mp4", has_audio_note=True, size=size, title=title
+                ),
+            })
+        return items
 
     def _ensure_merged_format(self, format_id: str) -> str:
         """YouTube 等站点多为音视频分离流，需合并否则无声音。"""
         if not format_id or format_id in ("best", "bestvideo+bestaudio/best", "best/bestvideo+bestaudio"):
             return "bestvideo+bestaudio/best"
+        if "bestvideo[" in format_id or format_id.startswith("bestvideo+"):
+            return format_id
         if "+bestaudio" in format_id or format_id.endswith("/best"):
             return format_id
         if format_id.isdigit():
@@ -75,7 +206,7 @@ class VideoDownloader:
             for x in ("youtube.com", "youtu.be", "bilibili.com", "tiktok.com", "douyin.com")
         )
 
-    def _normalize_formats(self, info: dict) -> list[dict]:
+    def _normalize_formats(self, info: dict, url: str | None = None) -> list[dict]:
         formats = info.get("formats") or []
         by_height: dict[int, dict] = {}
 
@@ -103,11 +234,9 @@ class VideoDownloader:
             ext = f.get("ext") or "mp4"
             resolution = f.get("resolution") or (f"{f.get('width')}x{height}" if height else "unknown")
             size = f.get("filesize") or f.get("filesize_approx")
-            label = f"{height}p {ext.upper()}" if height else f"{ext.upper()}"
-            if not has_audio:
-                label += " · 含音频"
-            if size:
-                label += f" ({_human_size(size)})"
+            label = self._make_format_label(
+                height, ext, has_audio_note=not has_audio, size=size
+            )
             result.append({
                 "format_id": download_id,
                 "ext": ext,
@@ -131,10 +260,22 @@ class VideoDownloader:
                 "filesize_approx": info.get("filesize_approx"),
                 "label": "默认画质",
             })
+
+        if url and self._is_bilibili(url):
+            merged: dict[int, dict] = {
+                p["height"]: p for p in self._bilibili_quality_presets(formats)
+            }
+            for item in result:
+                h = int(item.get("height") or 0)
+                if h and h not in merged:
+                    merged[h] = item
+            result = sorted(merged.values(), key=lambda x: x.get("height") or 0, reverse=True)
+
         return result[:30]
 
     def parse_video(self, url: str) -> dict:
-        opts = self._base_opts(download=False)
+        url = normalize_url(url)
+        opts = self._base_opts(download=False, url=url)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
@@ -146,6 +287,22 @@ class VideoDownloader:
         else:
             duration_string = f"{mins}:{secs:02d}"
 
+        platform = _platform_name(url, info.get("extractor_key") or info.get("extractor"))
+        normalized = self._normalize_formats(info, url)
+        max_height = max((int(f.get("height") or 0) for f in normalized), default=0)
+
+        quality_note = None
+        if platform == "Bilibili":
+            if not self._has_auth_cookies():
+                quality_note = (
+                    "B 站 720P/1080P 需登录态：请在 backend/.env 配置 "
+                    "YTDLP_COOKIES_FROM_BROWSER=edge（浏览器先登录 bilibili.com）后重启后端。"
+                )
+            elif max_height < 720:
+                quality_note = (
+                    "已配置 Cookie 但仍仅检测到较低清晰度，可尝试重新登录 B 站或选择上方 1080P/720P 下载。"
+                )
+
         return {
             "id": info.get("id") or "",
             "title": info.get("title") or "未知标题",
@@ -153,17 +310,19 @@ class VideoDownloader:
             "duration": duration,
             "duration_string": duration_string,
             "uploader": info.get("uploader") or info.get("channel") or "",
-            "platform": _platform_name(url, info.get("extractor_key") or info.get("extractor")),
+            "platform": platform,
             "view_count": info.get("view_count"),
             "upload_date": info.get("upload_date") or "",
-            "formats": self._normalize_formats(info),
+            "formats": normalized,
             "subtitles": list((info.get("subtitles") or {}).keys())[:20],
+            "quality_note": quality_note,
         }
 
     def get_direct_url(self, url: str, format_id: str = "best") -> dict:
         if self._needs_server_merge(url):
             raise ValueError("该平台需服务端合并音视频，请使用服务端下载")
-        opts = self._base_opts(download=False)
+        url = normalize_url(url)
+        opts = self._base_opts(download=False, url=url)
         opts["format"] = self._ensure_merged_format(format_id)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -182,7 +341,8 @@ class VideoDownloader:
         }
 
     def download_video(self, url: str, format_id: str = "bestvideo+bestaudio/best") -> dict:
-        opts = self._base_opts(download=True)
+        url = normalize_url(url)
+        opts = self._base_opts(download=True, url=url)
         opts["format"] = self._ensure_merged_format(format_id)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)

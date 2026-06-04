@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 venv/
 .env
+backend/cookies.txt
+backend/cookies*.txt
 node_modules/
 frontend/dist/
 backend/downloads/
