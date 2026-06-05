@@ -6,6 +6,7 @@ import VideoResultContainer from './components/VideoResultContainer.vue'
 import FeatureSection from './components/FeatureSection.vue'
 import HowToSection from './components/HowToSection.vue'
 import PlatformSection from './components/PlatformSection.vue'
+import FaqSection from './components/FaqSection.vue'
 import PricingSection from './components/PricingSection.vue'
 import AppFooter from './components/AppFooter.vue'
 import { parseVideo } from './api/video.js'
@@ -63,6 +64,7 @@ async function handleParse(url) {
       <FeatureSection />
       <HowToSection />
       <PlatformSection />
+      <FaqSection />
       <PricingSection />
     </template>
   </main>

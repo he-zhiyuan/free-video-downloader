@@ -65,11 +65,32 @@ npm run dev
 
 访问：`http://localhost:5173`
 
+生产构建前请在 `frontend/.env` 配置 `VITE_SITE_URL`（正式 HTTPS 域名），再执行 `npm run build`。详见 [SEO TDK 规范](./docs/seo-tdk.md)。
+
+## SEO 与 GEO
+
+项目已完成 P0 搜索引擎优化（SEO）与生成式引擎优化（GEO），不影响下载与 AI 总结功能：
+
+| 能力 | 说明 |
+|------|------|
+| TDK / OG / Canonical | 构建时注入完整 meta 与 JSON-LD |
+| robots.txt / sitemap.xml | 构建时按 `VITE_SITE_URL` 自动生成 |
+| 静态正文兜底 | `#seo-static` 供爬虫读取，对用户隐藏 |
+| FAQ 区块 + FAQPage Schema | 首页可见常见问题，利于 AI 引用 |
+| HowTo Schema | 三步下载流程结构化标记 |
+| AI 爬虫放行 | GPTBot、PerplexityBot、ClaudeBot 等 |
+
+配置与上线检查见 [seo-tdk.md](./docs/seo-tdk.md) · [geo-optimization.md](./docs/geo-optimization.md)。
+
 ## 文档
 
 - [需求分析](./docs/需求分析.md)
 - [方案设计](./docs/方案设计.md)
 - [本地运行与部署指南](./docs/本地运行与部署指南.md)
+- [SEO TDK 规范](./docs/seo-tdk.md)
+- [GEO 优化说明](./docs/geo-optimization.md)
+- [鱼厂 SEO 优化工作流](./docs/鱼厂%20SEO%20优化工作流.md)
+- [GEO 优化入门指南](./docs/GEO优化入门指南.md)
 - [AI 视频总结 — 方案设计](./docs/AI视频总结-方案设计.md)
 - [AI 视频总结 — 开发实现](./docs/AI视频总结-开发实现.md)
 

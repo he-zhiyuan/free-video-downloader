@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import { CONCLUSION_LEAD } from '../seo/geo.js'
 
 const props = defineProps({
   loading: Boolean,
@@ -58,7 +59,10 @@ function useExample(link) {
           万能视频下载，
           <span class="text-primary">一键保存</span>
         </h1>
-        <p class="mt-4 text-base text-text-secondary sm:text-lg">
+        <p class="mt-4 text-sm leading-relaxed text-text-secondary sm:text-base">
+          {{ CONCLUSION_LEAD }}
+        </p>
+        <p class="mt-3 text-base text-text-secondary sm:text-lg">
           粘贴链接即可解析高清视频。手机、电脑都能用，多清晰度任选——省时省力，学习素材随手存。
         </p>
       </template>

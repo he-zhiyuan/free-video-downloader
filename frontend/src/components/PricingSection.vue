@@ -1,4 +1,6 @@
 <script setup>
+import { PLAN_COMPARISON } from '../seo/geo.js'
+
 const plans = [
   {
     name: '免费版',
@@ -67,6 +69,32 @@ const plans = [
             {{ plan.cta }}
           </button>
         </article>
+      </div>
+
+      <div class="mx-auto mt-12 max-w-2xl overflow-x-auto">
+        <table class="w-full min-w-[320px] border-collapse text-left text-sm">
+          <caption class="mb-3 text-center text-sm font-medium text-text-secondary">
+            VidGrab 免费版与 Pro 版功能对比
+          </caption>
+          <thead>
+            <tr class="border-b border-border">
+              <th scope="col" class="py-3 pr-4 font-semibold text-text-primary">功能</th>
+              <th scope="col" class="px-4 py-3 font-semibold text-text-primary">免费版</th>
+              <th scope="col" class="py-3 pl-4 font-semibold text-text-primary">Pro</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in PLAN_COMPARISON"
+              :key="row.feature"
+              class="border-b border-border last:border-0"
+            >
+              <th scope="row" class="py-3 pr-4 font-medium text-text-primary">{{ row.feature }}</th>
+              <td class="px-4 py-3 text-text-secondary">{{ row.free }}</td>
+              <td class="py-3 pl-4 text-text-secondary">{{ row.pro }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
