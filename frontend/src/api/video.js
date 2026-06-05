@@ -22,11 +22,24 @@ export async function getDirectUrl(url, formatId) {
   return data
 }
 
-export async function downloadViaServer(url, formatId) {
+/**
+ * @param {object} [options]
+ * @param {(ev: { loaded: number, total: number, lengthComputable: boolean }) => void} [options.onProgress]
+ */
+export async function downloadViaServer(url, formatId, options = {}) {
   return downloadApi.post(
     '/download',
     { url, format_id: formatId },
-    { responseType: 'blob' },
+    {
+      responseType: 'blob',
+      onDownloadProgress: (e) => {
+        options.onProgress?.({
+          loaded: e.loaded,
+          total: e.total ?? 0,
+          lengthComputable: e.lengthComputable,
+        })
+      },
+    },
   )
 }
 

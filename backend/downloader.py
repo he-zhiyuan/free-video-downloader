@@ -5,6 +5,11 @@ from typing import Any
 import httpx
 import yt_dlp
 
+from bilibili_parser import (
+    fetch_bilibili_info_sync,
+    fetch_bilibili_stream_sync,
+    is_bilibili_url,
+)
 from douyin_parser import fetch_douyin_info_sync, is_douyin_url
 
 _BILIBILI_REFERER = "https://www.bilibili.com/"
@@ -90,7 +95,7 @@ class VideoDownloader:
         self.cookies_from_browser = cookies_from_browser
 
     def _is_bilibili(self, url: str) -> bool:
-        return "bilibili.com" in url.lower()
+        return is_bilibili_url(url)
 
     def _is_douyin(self, url: str) -> bool:
         return is_douyin_url(url)
@@ -130,15 +135,17 @@ class VideoDownloader:
             "quality_note": None,
         }
 
-    def _download_douyin_file(self, video_url: str, title: str) -> dict:
-        safe = re.sub(r'[\\/:*?"<>|]', "_", title)[:100] or "douyin_video"
+    def _download_remote_mp4(
+        self, video_url: str, title: str, *, referer: str, default_name: str = "video"
+    ) -> dict:
+        safe = re.sub(r'[\\/:*?"<>|]', "_", title)[:100] or default_name
         filepath = os.path.join(self.download_dir, f"{safe}.mp4")
         headers = {
             "User-Agent": (
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) "
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
-            "Referer": "https://www.douyin.com/",
+            "Referer": referer,
         }
         with httpx.Client(timeout=httpx.Timeout(30.0, read=1800.0), follow_redirects=True) as client:
             with client.stream("GET", video_url, headers=headers) as resp:
@@ -147,6 +154,37 @@ class VideoDownloader:
                     for chunk in resp.iter_bytes(chunk_size=1024 * 256):
                         f.write(chunk)
         return {"filepath": filepath, "filename": f"{safe}.mp4"}
+
+    def _download_douyin_file(self, video_url: str, title: str) -> dict:
+        return self._download_remote_mp4(
+            video_url, title, referer="https://www.douyin.com/", default_name="douyin_video"
+        )
+
+    def _parse_bilibili(self, url: str) -> dict:
+        raw = fetch_bilibili_info_sync(url)
+        return {
+            "id": raw["id"],
+            "title": raw["title"],
+            "thumbnail": raw["thumbnail"],
+            "duration": raw["duration"],
+            "duration_string": raw["duration_string"],
+            "uploader": raw["uploader"],
+            "platform": "Bilibili",
+            "view_count": None,
+            "upload_date": "",
+            "formats": raw["formats"],
+            "subtitles": [],
+            "quality_note": None,
+        }
+
+    def _download_bilibili_file(self, url: str, format_id: str) -> dict:
+        stream = fetch_bilibili_stream_sync(url, format_id)
+        return self._download_remote_mp4(
+            stream["url"],
+            stream["title"],
+            referer=_BILIBILI_REFERER,
+            default_name="bilibili_video",
+        )
 
     def _base_opts(self, download: bool = False, url: str | None = None) -> dict[str, Any]:
         opts: dict[str, Any] = {
@@ -348,6 +386,8 @@ class VideoDownloader:
         url = normalize_url(url)
         if self._is_douyin(url):
             return self._parse_douyin(url)
+        if self._is_bilibili(url):
+            return self._parse_bilibili(url)
         opts = self._base_opts(download=False, url=url)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -362,19 +402,7 @@ class VideoDownloader:
 
         platform = _platform_name(url, info.get("extractor_key") or info.get("extractor"))
         normalized = self._normalize_formats(info, url)
-        max_height = max((int(f.get("height") or 0) for f in normalized), default=0)
-
         quality_note = None
-        if platform == "Bilibili":
-            if not self._has_auth_cookies():
-                quality_note = (
-                    "B 站 720P/1080P 需登录态：请在 backend/.env 配置 "
-                    "YTDLP_COOKIES_FROM_BROWSER=edge（浏览器先登录 bilibili.com）后重启后端。"
-                )
-            elif max_height < 720:
-                quality_note = (
-                    "已配置 Cookie 但仍仅检测到较低清晰度，可尝试重新登录 B 站或选择上方 1080P/720P 下载。"
-                )
 
         return {
             "id": info.get("id") or "",
@@ -399,6 +427,13 @@ class VideoDownloader:
                 "direct_url": raw["video_url"],
                 "ext": "mp4",
                 "filesize": None,
+            }
+        if self._is_bilibili(url):
+            stream = fetch_bilibili_stream_sync(url, format_id)
+            return {
+                "direct_url": stream["url"],
+                "ext": "mp4",
+                "filesize": stream.get("size"),
             }
         if self._needs_server_merge(url):
             raise ValueError("该平台需服务端合并音视频，请使用服务端下载")
@@ -425,6 +460,8 @@ class VideoDownloader:
         if self._is_douyin(url):
             raw = fetch_douyin_info_sync(url)
             return self._download_douyin_file(raw["video_url"], raw["title"])
+        if self._is_bilibili(url):
+            return self._download_bilibili_file(url, format_id)
         opts = self._base_opts(download=True, url=url)
         opts["format"] = self._ensure_merged_format(format_id)
         with yt_dlp.YoutubeDL(opts) as ydl:

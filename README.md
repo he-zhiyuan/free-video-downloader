@@ -8,7 +8,7 @@
 - **抖音**：基于 [parse-video-py](https://github.com/wujunwei928/parse-video-py)，访客无需配置 Cookie
 - YouTube / B 站 / 抖音等：服务端下载（避免直链无声音或防盗链）
 - 其他平台：直链优先，失败时服务端代理下载
-- B 站 720P / 1080P：需配置 `backend/cookies.txt`（见运行指南）
+- B 站 1080P / 720P 等：无需访客 Cookie（官方 API，见运行指南）
 - 响应式页面，支持手机浏览器
 - 参考 [AI 绘图提示词站](https://ai.codefather.cn/painting) 的蓝白付费导向 UI
 
@@ -30,7 +30,7 @@
 cd backend
 pip install -r requirements.txt
 cp .env.example .env
-# B 站高清：配置 cookies.txt 与 YTDLP_COOKIE_FILE；抖音无需额外配置，见 docs/本地运行与部署指南.md
+# B 站 / 抖音默认无需访客配置 Cookie，见 docs/本地运行与部署指南.md
 python main.py
 ```
 
@@ -54,5 +54,5 @@ npm run dev
 
 ## 技术栈
 
-- 后端：FastAPI + yt-dlp + parse-video-py（抖音）
+- 后端：FastAPI + yt-dlp（YouTube 等）+ bilibili_parser / douyin_parser（B 站、抖音免 Cookie）
 - 前端：Vue 3 + Vite + Tailwind CSS 4
