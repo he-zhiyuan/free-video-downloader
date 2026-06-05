@@ -5,7 +5,8 @@
 ## 功能（P0）
 
 - 粘贴链接解析视频信息（标题、封面、时长、清晰度列表与预估大小）
-- YouTube / B 站等：服务端下载并合并音视频（避免直链无声音）
+- **抖音**：基于 [parse-video-py](https://github.com/wujunwei928/parse-video-py)，访客无需配置 Cookie
+- YouTube / B 站 / 抖音等：服务端下载（避免直链无声音或防盗链）
 - 其他平台：直链优先，失败时服务端代理下载
 - B 站 720P / 1080P：需配置 `backend/cookies.txt`（见运行指南）
 - 响应式页面，支持手机浏览器
@@ -29,7 +30,7 @@
 cd backend
 pip install -r requirements.txt
 cp .env.example .env
-# B 站高清：配置 cookies.txt 与 YTDLP_COOKIE_FILE，见 docs/本地运行与部署指南.md
+# B 站高清：配置 cookies.txt 与 YTDLP_COOKIE_FILE；抖音无需额外配置，见 docs/本地运行与部署指南.md
 python main.py
 ```
 
@@ -53,5 +54,5 @@ npm run dev
 
 ## 技术栈
 
-- 后端：FastAPI + yt-dlp
+- 后端：FastAPI + yt-dlp + parse-video-py（抖音）
 - 前端：Vue 3 + Vite + Tailwind CSS 4

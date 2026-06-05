@@ -1,8 +1,6 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from urllib.parse import unquote
-
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -135,19 +133,37 @@ async def download_video(req: DownloadRequest):
         )
 
 
+def _thumbnail_fetch_headers(image_url: str) -> dict[str, str]:
+    lower = image_url.lower()
+    ua = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+    )
+    if "douyinpic.com" in lower or "douyin.com" in lower or "iesdouyin.com" in lower:
+        return {"User-Agent": ua, "Referer": "https://www.douyin.com/"}
+    if "bilibili" in lower or "hdslb.com" in lower:
+        return {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.bilibili.com/",
+        }
+    return {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Referer": image_url,
+    }
+
+
 @app.get("/api/proxy/thumbnail")
 async def proxy_thumbnail(url: str = Query(..., description="缩略图 URL")):
+    image_url = url.strip()
+    if not image_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="无效的图片地址")
     try:
         async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            resp = await client.get(
-                unquote(url),
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                    "Referer": url,
-                },
-            )
+            resp = await client.get(image_url, headers=_thumbnail_fetch_headers(image_url))
             resp.raise_for_status()
-            content_type = resp.headers.get("content-type", "image/jpeg")
+            content_type = resp.headers.get("content-type") or "image/jpeg"
+            if "webp" in image_url.lower() and "image/" not in content_type:
+                content_type = "image/webp"
             return StreamingResponse(
                 iter([resp.content]),
                 media_type=content_type,

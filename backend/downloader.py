@@ -1,9 +1,22 @@
 import os
 import re
 from typing import Any
+
+import httpx
 import yt_dlp
 
+from douyin_parser import fetch_douyin_info_sync, is_douyin_url
+
 _BILIBILI_REFERER = "https://www.bilibili.com/"
+
+
+def _format_duration(seconds: int) -> tuple[int, str]:
+    seconds = max(0, int(seconds))
+    mins, secs = divmod(seconds, 60)
+    hours, mins = divmod(mins, 60)
+    if hours:
+        return seconds, f"{hours}:{mins:02d}:{secs:02d}"
+    return seconds, f"{mins}:{secs:02d}"
 
 
 def _human_size(num: int | None) -> str:
@@ -56,6 +69,8 @@ def format_user_error(exc: Exception, url: str) -> str:
         )
     if "bilibili" in url.lower() and ("401" in msg or "352" in msg or "login" in msg.lower()):
         return "B站需要登录态，请配置浏览器 Cookie 后重试（见 .env.example）。"
+    if is_douyin_url(url):
+        return f"抖音解析失败：{msg}"
     return msg
 
 
@@ -76,6 +91,62 @@ class VideoDownloader:
 
     def _is_bilibili(self, url: str) -> bool:
         return "bilibili.com" in url.lower()
+
+    def _is_douyin(self, url: str) -> bool:
+        return is_douyin_url(url)
+
+    def _parse_douyin(self, url: str) -> dict:
+        raw = fetch_douyin_info_sync(url)
+        duration, duration_string = _format_duration(raw.get("duration") or 0)
+        height = int(raw.get("height") or 0)
+        filesize = raw.get("filesize")
+        return {
+            "id": raw["id"],
+            "title": raw["title"],
+            "thumbnail": raw["thumbnail"],
+            "duration": duration,
+            "duration_string": duration_string if duration > 0 else "",
+            "uploader": raw["uploader"],
+            "platform": "Douyin",
+            "view_count": None,
+            "upload_date": "",
+            "formats": [
+                {
+                    "format_id": "best",
+                    "ext": "mp4",
+                    "resolution": f"{height}p" if height else "default",
+                    "height": height,
+                    "filesize": filesize,
+                    "filesize_approx": filesize,
+                    "label": self._make_format_label(
+                        height,
+                        "mp4",
+                        size=filesize,
+                        title="默认画质（无水印）" if not height else None,
+                    ),
+                }
+            ],
+            "subtitles": [],
+            "quality_note": None,
+        }
+
+    def _download_douyin_file(self, video_url: str, title: str) -> dict:
+        safe = re.sub(r'[\\/:*?"<>|]', "_", title)[:100] or "douyin_video"
+        filepath = os.path.join(self.download_dir, f"{safe}.mp4")
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) "
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+            ),
+            "Referer": "https://www.douyin.com/",
+        }
+        with httpx.Client(timeout=httpx.Timeout(30.0, read=1800.0), follow_redirects=True) as client:
+            with client.stream("GET", video_url, headers=headers) as resp:
+                resp.raise_for_status()
+                with open(filepath, "wb") as f:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                        f.write(chunk)
+        return {"filepath": filepath, "filename": f"{safe}.mp4"}
 
     def _base_opts(self, download: bool = False, url: str | None = None) -> dict[str, Any]:
         opts: dict[str, Any] = {
@@ -275,6 +346,8 @@ class VideoDownloader:
 
     def parse_video(self, url: str) -> dict:
         url = normalize_url(url)
+        if self._is_douyin(url):
+            return self._parse_douyin(url)
         opts = self._base_opts(download=False, url=url)
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -319,9 +392,16 @@ class VideoDownloader:
         }
 
     def get_direct_url(self, url: str, format_id: str = "best") -> dict:
+        url = normalize_url(url)
+        if self._is_douyin(url):
+            raw = fetch_douyin_info_sync(url)
+            return {
+                "direct_url": raw["video_url"],
+                "ext": "mp4",
+                "filesize": None,
+            }
         if self._needs_server_merge(url):
             raise ValueError("该平台需服务端合并音视频，请使用服务端下载")
-        url = normalize_url(url)
         opts = self._base_opts(download=False, url=url)
         opts["format"] = self._ensure_merged_format(format_id)
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -342,6 +422,9 @@ class VideoDownloader:
 
     def download_video(self, url: str, format_id: str = "bestvideo+bestaudio/best") -> dict:
         url = normalize_url(url)
+        if self._is_douyin(url):
+            raw = fetch_douyin_info_sync(url)
+            return self._download_douyin_file(raw["video_url"], raw["title"])
         opts = self._base_opts(download=True, url=url)
         opts["format"] = self._ensure_merged_format(format_id)
         with yt_dlp.YoutubeDL(opts) as ydl:
