@@ -5,6 +5,7 @@ venv/
 .env
 backend/cookies.txt
 backend/cookies*.txt
+backend/*_cookies.txt
 backend/_debug*.txt
 backend/_verify*.txt
 node_modules/
