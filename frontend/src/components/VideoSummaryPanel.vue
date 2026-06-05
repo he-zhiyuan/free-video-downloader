@@ -1,0 +1,364 @@
+<script setup>
+import { ref, computed, nextTick, defineAsyncComponent } from 'vue'
+import { summarizeVideo, chatAboutVideo, formatTimestamp } from '../api/summary.js'
+import MarkdownContent from './MarkdownContent.vue'
+
+const MindMapViewer = defineAsyncComponent(() => import('./MindMapViewer.vue'))
+
+const props = defineProps({
+  data: { type: Object, required: true },
+  url: { type: String, required: true },
+})
+
+const activeTab = ref('summary')
+const tabs = [
+  { id: 'summary', label: 'AI 总结' },
+  { id: 'transcript', label: '字幕转录' },
+  { id: 'mindmap', label: '思维导图' },
+  { id: 'chat', label: 'AI 对话' },
+]
+
+const loading = ref(false)
+const stage = ref('')
+const error = ref('')
+const started = ref(false)
+
+const segments = ref([])
+const transcriptSource = ref('')
+const summary = ref('')
+const outline = ref([])
+const mindmap = ref(null)
+const sessionId = ref('')
+
+const chatInput = ref('')
+const chatMessages = ref([])
+const chatLoading = ref(false)
+const chatEndRef = ref(null)
+const chatInputRef = ref(null)
+
+const stageLabel = computed(() => {
+  const map = {
+    extracting_subtitles: '正在提取字幕/转录…',
+    summarizing: 'AI 正在分析内容…',
+    ready: '完成',
+  }
+  return map[stage.value] || '处理中…'
+})
+
+const sourceLabel = computed(() => {
+  const map = {
+    subtitle: '平台字幕',
+    auto_subtitle: '自动字幕',
+    asr: '语音转写',
+  }
+  return map[transcriptSource.value] || ''
+})
+
+function resetState() {
+  error.value = ''
+  segments.value = []
+  transcriptSource.value = ''
+  summary.value = ''
+  outline.value = []
+  mindmap.value = null
+  sessionId.value = ''
+  chatMessages.value = []
+  chatInput.value = ''
+  stage.value = ''
+}
+
+async function focusChatInput() {
+  await nextTick()
+  chatInputRef.value?.focus()
+}
+
+function switchTab(tabId) {
+  activeTab.value = tabId
+  if (tabId === 'chat' && sessionId.value) {
+    focusChatInput()
+  }
+}
+
+async function scrollChatToBottom() {
+  await nextTick()
+  chatEndRef.value?.scrollIntoView({ behavior: 'smooth' })
+}
+
+async function handleSummarize() {
+  if (loading.value) return
+  loading.value = true
+  started.value = true
+  resetState()
+  activeTab.value = 'summary'
+
+  try {
+    await summarizeVideo(
+      {
+        url: props.url,
+        title: props.data.title,
+        duration: props.data.duration || 0,
+        platform: props.data.platform,
+      },
+      (event, data) => {
+        if (event === 'status') stage.value = data.stage || ''
+        else if (event === 'transcript') {
+          segments.value = data.segments || []
+          transcriptSource.value = data.source || ''
+        } else if (event === 'summary_done') {
+          summary.value = data.summary || summary.value
+          outline.value = data.outline || []
+        } else if (event === 'mindmap') {
+          mindmap.value = data.root || null
+        } else if (event === 'session') {
+          sessionId.value = data.session_id || ''
+        } else if (event === 'error') {
+          error.value = data.message || '总结失败'
+        }
+      },
+    )
+    if (!summary.value && !error.value) {
+      error.value = '未生成有效总结，请重试'
+    }
+  } catch (err) {
+    error.value = err.message || 'AI 总结失败'
+  } finally {
+    loading.value = false
+    stage.value = ''
+  }
+}
+
+async function sendChat() {
+  const text = chatInput.value.trim()
+  if (!text || chatLoading.value || !sessionId.value) return
+
+  chatMessages.value.push({ role: 'user', content: text })
+  chatInput.value = ''
+  chatLoading.value = true
+  activeTab.value = 'chat'
+  await scrollChatToBottom()
+  await focusChatInput()
+
+  const assistant = { role: 'assistant', content: '' }
+  chatMessages.value.push(assistant)
+
+  try {
+    await chatAboutVideo(sessionId.value, text, (event, data) => {
+      if (event === 'chat_delta') {
+        assistant.content += data.text || ''
+        scrollChatToBottom()
+      } else if (event === 'chat_done') {
+        assistant.content = data.message || assistant.content
+      } else if (event === 'error') {
+        assistant.content = data.message || '对话失败'
+      }
+    })
+  } catch (err) {
+    assistant.content = err.message || '对话失败'
+  } finally {
+    chatLoading.value = false
+    scrollChatToBottom()
+    focusChatInput()
+  }
+}
+</script>
+
+<template>
+  <section class="mx-auto max-w-4xl px-4 pb-8 sm:px-6">
+    <div class="overflow-hidden rounded-2xl border border-border bg-white shadow-lg">
+      <div class="border-b border-border bg-bg-section px-6 py-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-bold text-text-primary">AI 视频总结</h3>
+            <p class="mt-1 text-xs text-text-secondary">
+              快速了解视频大纲、核心要点与知识结构
+            </p>
+          </div>
+          <button
+            type="button"
+            :disabled="loading"
+            class="rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-primary-dark disabled:opacity-60"
+            @click="handleSummarize"
+          >
+            {{ loading ? '分析中…' : started ? '重新总结' : '开始 AI 总结' }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="loading && !(segments.length || summary || mindmap)" class="px-6 py-4">
+        <div class="flex items-center gap-2 text-sm text-primary">
+          <span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          {{ stageLabel }}
+        </div>
+      </div>
+
+      <p v-if="error" class="px-6 py-3 text-sm text-error">{{ error }}</p>
+
+      <template v-if="started && (summary || segments.length || mindmap)">
+        <div class="tabs-scroll flex gap-1 overflow-x-auto border-b border-border px-4 pt-2">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            type="button"
+            class="shrink-0 rounded-t-lg px-4 py-2 text-sm font-medium transition"
+            :class="
+              activeTab === tab.id
+                ? 'bg-white text-primary border border-border border-b-white -mb-px'
+                : 'text-text-secondary hover:text-primary'
+            "
+            @click="switchTab(tab.id)"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <div class="p-6">
+          <!-- 总结 Tab -->
+          <div v-show="activeTab === 'summary'" class="space-y-4">
+            <div
+              v-if="loading && !summary"
+              class="space-y-3 rounded-xl border border-border bg-bg-section p-6"
+            >
+              <div class="flex items-center gap-2 text-sm text-primary">
+                <span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                {{ stageLabel }}
+              </div>
+              <p class="text-xs text-text-muted">正在生成结构化总结，请稍候…</p>
+              <div class="space-y-2 pt-2">
+                <div class="h-3 w-full animate-pulse rounded bg-border/60" />
+                <div class="h-3 w-11/12 animate-pulse rounded bg-border/60" />
+                <div class="h-3 w-4/5 animate-pulse rounded bg-border/60" />
+              </div>
+            </div>
+            <article
+              v-else-if="summary"
+              class="prose-sm max-w-none leading-relaxed text-text-primary whitespace-pre-wrap"
+            >
+              {{ summary }}
+            </article>
+            <div v-if="outline.length" class="space-y-3">
+              <h4 class="text-sm font-semibold text-text-primary">章节大纲</h4>
+              <div
+                v-for="(section, idx) in outline"
+                :key="idx"
+                class="rounded-xl border border-border bg-bg-section p-4"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium text-text-primary">{{ section.title }}</span>
+                  <span
+                    v-if="section.timestamp"
+                    class="rounded-full bg-primary-light px-2 py-0.5 text-xs text-primary"
+                  >
+                    {{ section.timestamp }}
+                  </span>
+                </div>
+                <ul v-if="section.points?.length" class="mt-2 list-disc space-y-1 pl-5 text-sm text-text-secondary">
+                  <li v-for="(point, pi) in section.points" :key="pi">{{ point }}</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- 字幕 Tab -->
+          <div v-show="activeTab === 'transcript'">
+            <p v-if="sourceLabel" class="mb-3 text-xs text-text-muted">
+              来源：{{ sourceLabel }} · 共 {{ segments.length }} 条
+            </p>
+            <div class="panel-scroll max-h-96 space-y-2 overflow-y-auto rounded-xl border border-border bg-bg-section p-4">
+              <div
+                v-for="(seg, idx) in segments"
+                :key="idx"
+                class="flex gap-3 text-sm"
+              >
+                <span class="shrink-0 font-mono text-xs text-primary">
+                  {{ formatTimestamp(seg.start) }}
+                </span>
+                <span class="text-text-primary">{{ seg.text }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 思维导图 Tab：仅在 Tab 可见时挂载，避免隐藏容器内连线无法绘制 -->
+          <div v-show="activeTab === 'mindmap'">
+            <MindMapViewer
+              v-if="mindmap && activeTab === 'mindmap'"
+              :key="sessionId || 'mindmap'"
+              :data="mindmap"
+              :title="data.title"
+            />
+            <p v-else-if="!mindmap" class="text-sm text-text-muted">暂无思维导图数据</p>
+          </div>
+
+          <!-- 对话 Tab -->
+          <div v-show="activeTab === 'chat'" class="flex flex-col gap-4">
+            <div
+              v-if="!sessionId"
+              class="rounded-xl bg-bg-section px-4 py-3 text-sm text-text-secondary"
+            >
+              请先生成 AI 总结，再进行对话追问。
+            </div>
+            <template v-else>
+              <div class="panel-scroll max-h-80 space-y-3 overflow-y-auto rounded-xl border border-border bg-bg-section p-4">
+                <p
+                  v-if="!chatMessages.length"
+                  class="text-sm text-text-muted"
+                >
+                  基于视频内容提问，例如：「第三章讲了什么？」
+                </p>
+                <div
+                  v-for="(msg, idx) in chatMessages"
+                  :key="idx"
+                  class="flex"
+                  :class="msg.role === 'user' ? 'justify-end' : 'justify-start'"
+                >
+                  <div
+                    class="max-w-[85%] rounded-2xl px-4 py-2 text-sm leading-relaxed"
+                    :class="
+                      msg.role === 'user'
+                        ? 'bg-primary text-white whitespace-pre-wrap'
+                        : 'bg-white border border-border text-text-primary'
+                    "
+                  >
+                    <MarkdownContent
+                      v-if="msg.role === 'assistant' && msg.content"
+                      :content="msg.content"
+                    />
+                    <template v-else-if="msg.role === 'user'">{{ msg.content }}</template>
+                    <span
+                      v-if="msg.role === 'assistant' && chatLoading && idx === chatMessages.length - 1 && !msg.content"
+                      class="text-text-muted"
+                    >思考中…</span>
+                  </div>
+                </div>
+                <div ref="chatEndRef" />
+              </div>
+              <form class="flex gap-2" @submit.prevent="sendChat">
+                <input
+                  ref="chatInputRef"
+                  v-model="chatInput"
+                  type="text"
+                  placeholder="输入问题…"
+                  :disabled="chatLoading"
+                  class="min-h-10 flex-1 rounded-full border border-border bg-white px-4 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  :disabled="chatLoading || !chatInput.trim()"
+                  class="shrink-0 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  发送
+                </button>
+              </form>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <p
+        v-else-if="!started"
+        class="px-6 py-8 text-center text-sm text-text-secondary"
+      >
+        点击「开始 AI 总结」，获取视频大纲、字幕转录、思维导图与 AI 对话能力。
+      </p>
+    </div>
+  </section>
+</template>

@@ -10,6 +10,11 @@
   },
   "dependencies": {
     "axios": "^1.7.9",
+    "dompurify": "^3.4.8",
+    "html-to-image": "^1.11.13",
+    "marked": "^18.0.5",
+    "markmap-common": "^0.18.9",
+    "markmap-view": "^0.18.12",
     "vue": "^3.5.13"
   },
   "devDependencies": {

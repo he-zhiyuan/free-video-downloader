@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import HeroSection from './components/HeroSection.vue'
-import VideoResult from './components/VideoResult.vue'
+import VideoResultContainer from './components/VideoResultContainer.vue'
 import FeatureSection from './components/FeatureSection.vue'
 import HowToSection from './components/HowToSection.vue'
 import PlatformSection from './components/PlatformSection.vue'
@@ -54,7 +54,7 @@ async function handleParse(url) {
     >
       {{ parseError }}
     </p>
-    <VideoResult
+    <VideoResultContainer
       v-if="videoData"
       :data="videoData"
       :url="currentUrl"
