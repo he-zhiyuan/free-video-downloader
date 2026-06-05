@@ -5,6 +5,7 @@ import { getDirectUrl, downloadViaServer, thumbnailProxyUrl } from '../api/video
 const props = defineProps({
   data: { type: Object, required: true },
   url: { type: String, required: true },
+  embedded: { type: Boolean, default: false },
 })
 
 const selectedFormat = ref(
@@ -162,10 +163,25 @@ async function handleDownload() {
 </script>
 
 <template>
-  <section class="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
+  <component
+    :is="embedded ? 'div' : 'section'"
+    :class="embedded ? '' : 'mx-auto max-w-4xl px-4 pb-16 sm:px-6'"
+  >
     <div class="overflow-hidden rounded-2xl border border-border bg-white shadow-lg">
-      <div class="grid gap-6 p-6 lg:grid-cols-[280px_1fr]">
-        <div class="aspect-video overflow-hidden rounded-xl bg-bg-section lg:aspect-auto lg:min-h-[160px]">
+      <div
+        :class="
+          embedded
+            ? 'flex flex-col p-4'
+            : 'grid gap-6 p-6 lg:grid-cols-[280px_1fr]'
+        "
+      >
+        <div
+          :class="
+            embedded
+              ? 'aspect-video overflow-hidden rounded-xl bg-bg-section'
+              : 'aspect-video overflow-hidden rounded-xl bg-bg-section lg:aspect-auto lg:min-h-[160px]'
+          "
+        >
           <img
             v-if="data.thumbnail"
             :src="thumbSrc"
@@ -179,7 +195,8 @@ async function handleDownload() {
             无封面
           </div>
         </div>
-        <div>
+
+        <div :class="embedded ? 'mt-4' : ''">
           <div class="mb-2 flex flex-wrap gap-2">
             <span class="rounded-full bg-primary-light px-3 py-0.5 text-xs font-medium text-primary">
               {{ data.platform }}
@@ -191,17 +208,20 @@ async function handleDownload() {
               {{ data.duration_string }}
             </span>
           </div>
-          <h2 class="text-xl font-bold text-text-primary line-clamp-2">
+          <h2
+            class="font-bold text-text-primary line-clamp-3"
+            :class="embedded ? 'text-base' : 'text-xl line-clamp-2'"
+          >
             {{ data.title }}
           </h2>
           <p
             v-if="data.uploader"
-            class="mt-1 text-sm text-text-secondary"
+            class="mt-1 text-sm text-text-secondary line-clamp-1"
           >
             {{ data.uploader }}
           </p>
 
-          <div class="mt-6">
+          <div :class="embedded ? 'mt-4' : 'mt-6'">
             <label class="mb-2 block text-sm font-medium text-text-primary">选择清晰度</label>
             <p
               v-if="data.quality_note"
@@ -212,7 +232,7 @@ async function handleDownload() {
             <select
               v-model="selectedFormat"
               :disabled="downloading"
-              class="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
+              class="w-full rounded-xl border border-border bg-white px-4 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
             >
               <option
                 v-for="f in data.formats"
@@ -227,7 +247,7 @@ async function handleDownload() {
           <button
             type="button"
             :disabled="downloading"
-            class="mt-4 w-full rounded-full bg-primary py-3 text-sm font-semibold text-white shadow-md transition hover:bg-primary-dark disabled:opacity-60 sm:w-auto sm:px-10"
+            class="mt-4 w-full rounded-full bg-primary py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-primary-dark disabled:opacity-60"
             @click="handleDownload"
           >
             {{ downloading ? '下载中…' : '立即下载' }}
@@ -236,7 +256,7 @@ async function handleDownload() {
           <!-- 下载进度 -->
           <div
             v-if="downloading"
-            class="mt-4 rounded-xl border border-primary/20 bg-primary-light/40 p-4"
+            class="mt-4 rounded-xl border border-primary/20 bg-primary-light/40 p-3"
             role="status"
             aria-live="polite"
           >
@@ -284,7 +304,7 @@ async function handleDownload() {
         </div>
       </div>
     </div>
-  </section>
+  </component>
 </template>
 
 <style scoped>

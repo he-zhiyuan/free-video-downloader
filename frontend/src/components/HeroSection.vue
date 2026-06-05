@@ -38,42 +38,36 @@ function useExample(link) {
   <section
     :class="[
       'relative overflow-hidden transition-all duration-500',
-      compact ? 'py-8 bg-bg-section' : 'py-16 sm:py-24 bg-gradient-to-b from-primary-light/60 to-white',
+      compact ? 'border-b border-border bg-bg-section py-4 sm:py-5' : 'bg-gradient-to-b from-primary-light/60 to-white py-16 sm:py-24',
     ]"
   >
     <div
       v-if="!compact"
       class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--color-primary-light)_0%,_transparent_55%)]"
     />
-    <div class="relative mx-auto max-w-3xl px-4 text-center sm:px-6">
-      <p
-        v-if="!compact"
-        class="mb-4 inline-flex items-center rounded-full border border-primary/20 bg-white px-4 py-1 text-xs font-medium text-primary shadow-sm"
-      >
-        支持 1800+ 平台 · 永久免费基础功能
-      </p>
-      <h1
-        v-if="!compact"
-        class="text-3xl font-bold tracking-tight text-text-primary sm:text-5xl"
-      >
-        万能视频下载，
-        <span class="text-primary">一键保存</span>
-      </h1>
-      <p
-        v-if="!compact"
-        class="mt-4 text-base text-text-secondary sm:text-lg"
-      >
-        粘贴链接即可解析高清视频。手机、电脑都能用，多清晰度任选——省时省力，学习素材随手存。
-      </p>
-      <h2
-        v-else
-        class="text-lg font-semibold text-text-primary"
-      >
-        继续解析其他视频
-      </h2>
+    <div class="relative mx-auto max-w-3xl px-4 sm:px-6" :class="compact ? '' : 'text-center'">
+      <template v-if="!compact">
+        <p
+          class="mb-4 inline-flex items-center rounded-full border border-primary/20 bg-white px-4 py-1 text-xs font-medium text-primary shadow-sm"
+        >
+          支持 1800+ 平台 · 永久免费基础功能
+        </p>
+        <h1
+          class="text-3xl font-bold tracking-tight text-text-primary sm:text-5xl"
+        >
+          万能视频下载，
+          <span class="text-primary">一键保存</span>
+        </h1>
+        <p class="mt-4 text-base text-text-secondary sm:text-lg">
+          粘贴链接即可解析高清视频。手机、电脑都能用，多清晰度任选——省时省力，学习素材随手存。
+        </p>
+      </template>
 
       <form
-        class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center"
+        :class="[
+          'flex flex-col gap-3 sm:flex-row sm:items-center',
+          compact ? '' : 'mt-8',
+        ]"
         @submit.prevent="onSubmit"
       >
         <input
