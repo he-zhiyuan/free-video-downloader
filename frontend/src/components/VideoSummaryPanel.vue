@@ -1,7 +1,9 @@
 <script setup>
-import { ref, computed, nextTick, defineAsyncComponent } from 'vue'
+import { ref, computed, nextTick, defineAsyncComponent, onMounted, onBeforeUnmount } from 'vue'
 import { summarizeVideo, chatAboutVideo, formatTimestamp } from '../api/summary.js'
+import { downloadSegmentsAs, SUBTITLE_FORMATS } from '../utils/subtitleExport.js'
 import MarkdownContent from './MarkdownContent.vue'
+import SummaryContent from './SummaryContent.vue'
 
 const MindMapViewer = defineAsyncComponent(() => import('./MindMapViewer.vue'))
 
@@ -35,6 +37,29 @@ const chatMessages = ref([])
 const chatLoading = ref(false)
 const chatEndRef = ref(null)
 const chatInputRef = ref(null)
+const subtitleMenuRef = ref(null)
+const showSubtitleMenu = ref(false)
+
+function toggleSubtitleMenu() {
+  showSubtitleMenu.value = !showSubtitleMenu.value
+}
+
+function downloadSubtitle(format) {
+  if (!segments.value.length) return
+  try {
+    downloadSegmentsAs(segments.value, format, props.data.title)
+    showSubtitleMenu.value = false
+  } catch (err) {
+    alert(err.message || '字幕导出失败')
+  }
+}
+
+function onSubtitleMenuOutside(e) {
+  if (!showSubtitleMenu.value) return
+  if (subtitleMenuRef.value && !subtitleMenuRef.value.contains(e.target)) {
+    showSubtitleMenu.value = false
+  }
+}
 
 const stageLabel = computed(() => {
   const map = {
@@ -160,6 +185,14 @@ async function sendChat() {
     focusChatInput()
   }
 }
+
+onMounted(() => {
+  document.addEventListener('click', onSubtitleMenuOutside)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onSubtitleMenuOutside)
+})
 </script>
 
 <template>
@@ -229,40 +262,49 @@ async function sendChat() {
                 <div class="h-3 w-4/5 animate-pulse rounded bg-border/60" />
               </div>
             </div>
-            <article
-              v-else-if="summary"
-              class="prose-sm max-w-none leading-relaxed text-text-primary whitespace-pre-wrap"
-            >
-              {{ summary }}
-            </article>
-            <div v-if="outline.length" class="space-y-3">
-              <h4 class="text-sm font-semibold text-text-primary">章节大纲</h4>
-              <div
-                v-for="(section, idx) in outline"
-                :key="idx"
-                class="rounded-xl border border-border bg-bg-section p-4"
-              >
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-medium text-text-primary">{{ section.title }}</span>
-                  <span
-                    v-if="section.timestamp"
-                    class="rounded-full bg-primary-light px-2 py-0.5 text-xs text-primary"
-                  >
-                    {{ section.timestamp }}
-                  </span>
-                </div>
-                <ul v-if="section.points?.length" class="mt-2 list-disc space-y-1 pl-5 text-sm text-text-secondary">
-                  <li v-for="(point, pi) in section.points" :key="pi">{{ point }}</li>
-                </ul>
-              </div>
-            </div>
+            <SummaryContent
+              v-else-if="summary || outline.length"
+              :summary="summary"
+              :outline="outline"
+            />
           </div>
 
           <!-- 字幕 Tab -->
           <div v-show="activeTab === 'transcript'">
-            <p v-if="sourceLabel" class="mb-3 text-xs text-text-muted">
-              来源：{{ sourceLabel }} · 共 {{ segments.length }} 条
-            </p>
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p v-if="sourceLabel" class="text-xs text-text-muted">
+                来源：{{ sourceLabel }} · 共 {{ segments.length }} 条
+              </p>
+              <div
+                v-if="segments.length"
+                ref="subtitleMenuRef"
+                class="relative ml-auto"
+              >
+                <button
+                  type="button"
+                  class="rounded-full border border-primary bg-primary px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark"
+                  @click.stop="toggleSubtitleMenu"
+                >
+                  下载字幕 ▾
+                </button>
+                <div
+                  v-if="showSubtitleMenu"
+                  class="absolute right-0 top-[calc(100%+6px)] z-20 min-w-[200px] overflow-hidden rounded-xl border border-border bg-white py-1 shadow-lg"
+                  @click.stop
+                >
+                  <button
+                    v-for="item in SUBTITLE_FORMATS"
+                    :key="item.id"
+                    type="button"
+                    class="w-full px-3 py-2 text-left transition hover:bg-bg-section"
+                    @click="downloadSubtitle(item.id)"
+                  >
+                    <span class="block text-xs font-medium text-text-primary">{{ item.label }}</span>
+                    <span class="mt-0.5 block text-[11px] text-text-muted">{{ item.desc }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
             <div class="panel-scroll max-h-96 space-y-2 overflow-y-auto rounded-xl border border-border bg-bg-section p-4">
               <div
                 v-for="(seg, idx) in segments"

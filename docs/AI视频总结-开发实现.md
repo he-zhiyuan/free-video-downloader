@@ -1,6 +1,6 @@
 # AI 视频总结 — 开发实现文档
 
-> 版本：v1.1 | 日期：2026-06-05  
+> 版本：v1.2 | 日期：2026-06-05  
 > 原则：**开闭原则** — 不修改 `downloader.py`、`bilibili_parser.py`、`VideoResult.vue` 等已有逻辑，仅新增模块 + 最小集成。
 
 ---
@@ -27,7 +27,7 @@
 | 文件 | 职责 |
 |------|------|
 | `summarize_config.py` | 环境变量 |
-| `subtitle_utils.py` | VTT/SRT/B 站 JSON 解析 |
+| `subtitle_utils.py` | VTT/SRT/B 站 JSON 解析；`segments_to_srt/vtt` 导出 |
 | `subtitle_extractor.py` | 字幕提取（B 站不走 yt-dlp 主路径） |
 | `bilibili_subtitle.py` | B 站官方字幕 + 音频 ASR |
 | `bilibili_cookies.py` | Netscape Cookie 加载（SESSDATA） |
@@ -42,10 +42,12 @@
 |------|------|
 | `api/summary.js` | SSE 客户端 |
 | `components/VideoSummaryPanel.vue` | 四 Tab：总结/字幕/导图/对话 |
+| `components/SummaryContent.vue` | AI 总结卡片排版 + 章节大纲时间线 |
 | `components/VideoResultContainer.vue` | 包装 `VideoResult` + `VideoSummaryPanel` |
 | `components/MindMapViewer.vue` | markmap 交互导图 + 工具栏 + 导出 |
-| `components/MarkdownContent.vue` | AI 对话 Markdown 渲染 |
+| `components/MarkdownContent.vue` | AI 对话 / 总结 Markdown 渲染 |
 | `utils/markdown.js` | marked 封装 |
+| `utils/subtitleExport.js` | 字幕片段导出 SRT/VTT/TXT（字幕 Tab 客户端下载） |
 | `utils/watermark.js` | 导出图片水印（会员 `watermarkFree` 可跳过） |
 
 ### 集成改动（最小）
@@ -121,9 +123,11 @@ Events：`chat_delta` → `chat_done` → `done` | `error`
 | 功能 | 实现 |
 |------|------|
 | 总结加载 | 骨架屏，不展示 LLM 中间 JSON |
+| 总结排版 | `SummaryContent`：卡片式摘要 + Markdown；大纲序号/时间戳/要点时间线 |
+| 字幕导出 | 字幕转录 Tab「下载字幕」：SRT / VTT / 纯文本 / 带时间戳（客户端 `subtitleExport.js`） |
 | 思维导图 | Tab 可见时才挂载 `MindMapViewer`；markmap 向右展开 |
 | 全部展开/折叠 | 重建树清除 `fold` 状态；折叠保留根+二级 |
-| 导出 | PNG/JPEG/SVG/Markdown/JSON；图片左下角 VidGrab 水印 |
+| 导图导出 | PNG/JPEG/SVG/Markdown/JSON；图片左下角 VidGrab 水印 |
 | 会员免水印 | `<MindMapViewer :watermark-free="isPremium" />` |
 | AI 对话 | 切换 Tab 自动 `focus` 输入框 |
 | 滚动条 | 面板内隐藏滚动条（保留滚轮） |

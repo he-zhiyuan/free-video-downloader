@@ -20,12 +20,12 @@
 
 | Tab | 说明 |
 |-----|------|
-| AI 总结 | 核心摘要 + 带时间戳章节大纲 |
-| 字幕转录 | 平台字幕 / 自动字幕 / 语音转写 |
+| AI 总结 | 卡片式核心摘要 + 章节大纲时间线（Markdown 排版） |
+| 字幕转录 | 平台字幕 / 自动字幕 / 语音转写；支持导出 SRT / VTT / TXT |
 | 思维导图 | markmap 交互导图：缩放、展开折叠、全屏、多格式导出 |
 | AI 对话 | 基于视频内容的追问（Markdown 回复） |
 
-导出思维导图支持 PNG / JPEG / SVG / Markdown / JSON；免费用户图片带 **VidGrab** 水印（会员可免水印，见 `watermarkFree` prop）。
+导出思维导图支持 PNG / JPEG / SVG / Markdown / JSON；免费用户图片带 **VidGrab** 水印（会员可免水印，见 `watermarkFree` prop）。字幕文件在「字幕转录」Tab 内一键下载，无需单独模块。
 
 详见 [AI视频总结-方案设计.md](./docs/AI视频总结-方案设计.md) · [AI视频总结-开发实现.md](./docs/AI视频总结-开发实现.md)
 

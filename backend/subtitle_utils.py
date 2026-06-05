@@ -100,3 +100,72 @@ def segments_to_timestamped_text(segments: list[dict[str, Any]]) -> str:
         ts = format_timestamp(seg.get("start") or 0)
         lines.append(f"[{ts}] {seg.get('text', '')}")
     return "\n".join(lines)
+
+
+def _seconds_to_srt_time(seconds: float) -> str:
+    total_ms = max(0, int(round(float(seconds) * 1000)))
+    h, rem = divmod(total_ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _seconds_to_vtt_time(seconds: float) -> str:
+    total_ms = max(0, int(round(float(seconds) * 1000)))
+    h, rem = divmod(total_ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    if h:
+        return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+    return f"{m:02d}:{s:02d}.{ms:03d}"
+
+
+def segments_to_srt(segments: list[dict[str, Any]]) -> str:
+    blocks: list[str] = []
+    for idx, seg in enumerate(segments, start=1):
+        text = (seg.get("text") or "").strip()
+        if not text:
+            continue
+        start = float(seg.get("start") or 0)
+        end = float(seg.get("end") or start + 2)
+        if end <= start:
+            end = start + 2
+        blocks.append(
+            f"{idx}\n"
+            f"{_seconds_to_srt_time(start)} --> {_seconds_to_srt_time(end)}\n"
+            f"{text}"
+        )
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def segments_to_vtt(segments: list[dict[str, Any]]) -> str:
+    lines = ["WEBVTT", ""]
+    for seg in segments:
+        text = (seg.get("text") or "").strip()
+        if not text:
+            continue
+        start = float(seg.get("start") or 0)
+        end = float(seg.get("end") or start + 2)
+        if end <= start:
+            end = start + 2
+        lines.append(f"{_seconds_to_vtt_time(start)} --> {_seconds_to_vtt_time(end)}")
+        lines.append(text)
+        lines.append("")
+    return "\n".join(lines)
+
+
+SUBTITLE_EXPORT_FORMATS = {
+    "srt": ("application/x-subrip", ".srt", segments_to_srt),
+    "vtt": ("text/vtt", ".vtt", segments_to_vtt),
+    "txt": ("text/plain; charset=utf-8", ".txt", segments_to_plain_text),
+    "txt_ts": ("text/plain; charset=utf-8", ".txt", segments_to_timestamped_text),
+}
+
+
+def export_segments(segments: list[dict[str, Any]], fmt: str) -> tuple[str, str, str]:
+    """返回 (content, mime_type, extension)。"""
+    key = (fmt or "srt").lower()
+    if key not in SUBTITLE_EXPORT_FORMATS:
+        raise ValueError(f"不支持的字幕格式: {fmt}")
+    mime, ext, fn = SUBTITLE_EXPORT_FORMATS[key]
+    return fn(segments), mime, ext
