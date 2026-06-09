@@ -108,7 +108,10 @@ def _extract_ytdlp_subtitles(url: str) -> tuple[list[dict[str, Any]], str]:
 
 def _transcribe_audio_file(path: str) -> list[dict[str, Any]]:
     if not OPENAI_API_KEY:
-        raise ValueError(bilibili_subtitle_unavailable_message())
+        raise ValueError(
+            "无法获取字幕，且未配置 OPENAI_API_KEY 进行语音转写。"
+            "请在 backend/.env 设置 OPENAI_API_KEY，或换有字幕的视频。"
+        )
     with open(path, "rb") as audio_file:
         files = {"file": (os.path.basename(path), audio_file, "audio/mpeg")}
         data = {

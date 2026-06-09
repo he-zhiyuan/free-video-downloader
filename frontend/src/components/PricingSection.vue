@@ -1,5 +1,11 @@
 <script setup>
+import { ref } from 'vue'
 import { PLAN_COMPARISON } from '../seo/geo.js'
+import { useUserStore } from '../stores/user.js'
+
+const userStore = useUserStore()
+const checkoutLoading = ref(false)
+const checkoutError = ref('')
 
 const plans = [
   {
@@ -10,17 +16,44 @@ const plans = [
     features: ['无限次视频解析', '多清晰度下载', '手机 / 电脑访问', '基础平台支持'],
     cta: '当前方案',
     disabled: true,
+    isPro: false,
   },
   {
     name: 'Pro',
-    price: '即将上线',
-    period: '',
+    price: '$9.99',
+    period: '一次性买断',
     highlight: true,
-    features: ['AI 视频总结与思维导图', '批量下载', '字幕导出与翻译', '优先解析队列', '无广告体验'],
-    cta: '敬请期待',
-    disabled: true,
+    features: ['AI 视频总结与思维导图', '思维导图导出免水印', '批量下载（即将上线）', '字幕导出与翻译（即将上线）', '优先解析队列（即将上线）'],
+    cta: '升级 Pro',
+    disabled: false,
+    isPro: true,
   },
 ]
+
+async function handleProClick() {
+  checkoutError.value = ''
+  if (userStore.isPro) return
+  checkoutLoading.value = true
+  try {
+    await userStore.goUpgrade()
+  } catch (err) {
+    checkoutError.value = err.message || '无法创建支付，请稍后重试'
+  } finally {
+    checkoutLoading.value = false
+  }
+}
+
+function proButtonLabel(plan) {
+  if (!plan.isPro) return plan.cta
+  if (userStore.isPro) return '已是 Pro 会员'
+  if (checkoutLoading.value) return '跳转支付中…'
+  return plan.cta
+}
+
+function isPlanDisabled(plan) {
+  if (!plan.isPro) return true
+  return userStore.isPro || checkoutLoading.value
+}
 </script>
 
 <template>
@@ -28,7 +61,10 @@ const plans = [
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
       <h2 class="text-center text-2xl font-bold text-text-primary">选择适合你的方案</h2>
       <p class="mx-auto mt-3 max-w-lg text-center text-text-secondary">
-        现在免费使用核心下载功能；升级 Pro 解锁 AI 与批量能力（开发中）
+        核心下载永久免费；一次性购买 Pro 解锁 AI 总结与导图免水印
+      </p>
+      <p v-if="checkoutError" class="mx-auto mt-4 max-w-lg text-center text-sm text-error">
+        {{ checkoutError }}
       </p>
       <div class="mt-12 grid gap-8 md:grid-cols-2 md:max-w-3xl md:mx-auto">
         <article
@@ -58,15 +94,16 @@ const plans = [
           </ul>
           <button
             type="button"
-            :disabled="plan.disabled"
+            :disabled="isPlanDisabled(plan)"
             :class="[
               'mt-8 w-full rounded-full py-3 text-sm font-semibold transition',
               plan.highlight
-                ? 'bg-primary text-white hover:bg-primary-dark'
+                ? 'bg-primary text-white hover:bg-primary-dark disabled:opacity-60'
                 : 'border border-border bg-bg-section text-text-secondary',
             ]"
+            @click="plan.isPro && handleProClick()"
           >
-            {{ plan.cta }}
+            {{ proButtonLabel(plan) }}
           </button>
         </article>
       </div>

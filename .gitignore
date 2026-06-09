@@ -11,6 +11,8 @@ backend/_verify*.txt
 node_modules/
 frontend/dist/
 backend/downloads/
+backend/vidgrab.db
+backend/*.db
 .idea/
 .vscode/
 .DS_Store

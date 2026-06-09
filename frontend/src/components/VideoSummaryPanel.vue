@@ -2,8 +2,11 @@
 import { ref, computed, nextTick, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
 import { summarizeVideo, chatAboutVideo, formatTimestamp } from '../api/summary.js'
 import { downloadSegmentsAs, SUBTITLE_FORMATS } from '../utils/subtitleExport.js'
+import { useUserStore } from '../stores/user.js'
 import MarkdownContent from './MarkdownContent.vue'
 import SummaryContent from './SummaryContent.vue'
+
+const userStore = useUserStore()
 
 const MindMapViewer = defineAsyncComponent(() => import('./MindMapViewer.vue'))
 
@@ -88,6 +91,44 @@ const showPanel = computed(
   () => started.value || props.autoStart,
 )
 
+const canUseSummary = computed(() => userStore.canUseSummary)
+
+const trialHint = computed(() => {
+  if (userStore.isPro) return ''
+  if (!userStore.authReady) return ''
+
+  const q = userStore.summaryQuota
+  if (!q) return ''
+
+  const remaining = q.trial_remaining ?? 0
+  const limit = q.trial_limit ?? (q.is_guest ? 1 : 3)
+
+  if (remaining > 0) {
+    if (!q.is_guest) {
+      return `免费试用剩余 ${remaining}/${limit} 次`
+    }
+    return `访客免费试用 ${remaining}/${limit} 次（登录后可享 3 次）`
+  }
+
+  if (!q.is_guest) {
+    return '免费试用已用完，升级 Pro 解锁无限 AI 总结'
+  }
+  return '访客试用已用完，请登录或升级 Pro'
+})
+
+const summarizeButtonLabel = computed(() => {
+  if (loading.value) return '分析中…'
+  if (started.value) return '重新总结'
+  if (canUseSummary.value) {
+    return userStore.isPro ? '开始 AI 总结' : '免费试用 AI 总结'
+  }
+  return '升级 Pro 解锁'
+})
+
+function goUpgrade() {
+  userStore.goUpgrade()
+}
+
 function resetState() {
   error.value = ''
   segments.value = []
@@ -119,6 +160,12 @@ async function scrollChatToBottom() {
 }
 
 async function handleSummarize() {
+  if (!canUseSummary.value) {
+    error.value = trialHint.value || '请升级 Pro 后使用 AI 总结'
+    started.value = true
+    return
+  }
+
   const gen = ++summarizeGeneration
   loading.value = true
   started.value = true
@@ -156,12 +203,18 @@ async function handleSummarize() {
     }
   } catch (err) {
     if (gen === summarizeGeneration) {
-      error.value = err.message || 'AI 总结失败'
+      if (err.code === 'TRIAL_EXHAUSTED' || err.code === 'PRO_REQUIRED') {
+        error.value = err.message || '试用次数已用完，请升级 Pro'
+        await userStore.fetchSummaryQuota()
+      } else {
+        error.value = err.message || 'AI 总结失败'
+      }
     }
   } finally {
     if (gen === summarizeGeneration) {
       loading.value = false
       stage.value = ''
+      await userStore.fetchSummaryQuota()
     }
   }
 }
@@ -247,6 +300,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <button
+            v-if="canUseSummary"
             type="button"
             :disabled="loading"
             class="shrink-0 rounded-full border border-primary/30 bg-white px-4 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-light disabled:opacity-60"
@@ -268,14 +322,26 @@ onBeforeUnmount(() => {
             <p class="mt-1 text-xs text-text-secondary">
               快速了解视频大纲、核心要点与知识结构
             </p>
+            <p v-if="trialHint && !userStore.isPro" class="mt-1 text-xs text-primary">
+              {{ trialHint }}
+            </p>
           </div>
           <button
+            v-if="canUseSummary"
             type="button"
             :disabled="loading"
             class="rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-primary-dark disabled:opacity-60"
             @click="handleSummarize"
           >
-            {{ loading ? '分析中…' : started ? '重新总结' : '开始 AI 总结' }}
+            {{ summarizeButtonLabel }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white shadow-md transition hover:bg-primary-dark"
+            @click="goUpgrade"
+          >
+            升级 Pro 解锁 AI 总结
           </button>
         </div>
       </div>
@@ -406,6 +472,7 @@ onBeforeUnmount(() => {
             :key="sessionId || 'mindmap'"
             :data="mindmap"
             :title="data.title"
+            :watermark-free="userStore.isPro"
           />
           <p v-else-if="!mindmap" class="text-sm text-text-muted">
             {{ loading ? stageLabel : '暂无思维导图数据' }}
@@ -479,12 +546,30 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <p
+      <div
         v-else-if="!embedded && !started"
-        class="px-6 py-8 text-center text-sm text-text-secondary"
+        class="px-6 py-10 text-center"
       >
-        点击「开始 AI 总结」，获取视频大纲、字幕转录、思维导图与 AI 对话能力。
-      </p>
+        <p class="text-sm text-text-secondary">
+          {{ canUseSummary
+            ? '获取视频大纲、字幕转录、思维导图与 AI 对话能力。'
+            : '免费试用次数已用完，升级 Pro 可无限使用。' }}
+        </p>
+        <p v-if="trialHint && !userStore.isPro" class="mt-2 text-xs font-medium text-primary">
+          {{ trialHint }}
+        </p>
+        <button
+          type="button"
+          class="mt-5 rounded-full px-6 py-2.5 text-sm font-semibold text-white shadow-md transition"
+          :class="canUseSummary ? 'bg-primary hover:bg-primary-dark' : 'bg-primary hover:bg-primary-dark'"
+          @click="canUseSummary ? handleSummarize() : goUpgrade()"
+        >
+          {{ canUseSummary ? summarizeButtonLabel : '升级 Pro' }}
+        </button>
+        <p v-if="!userStore.isLoggedIn && canUseSummary" class="mt-3 text-xs text-text-muted">
+          无需登录即可试用；登录后享 3 次免费机会
+        </p>
+      </div>
     </div>
   </component>
 </template>

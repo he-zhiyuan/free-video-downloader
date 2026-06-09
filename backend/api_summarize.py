@@ -3,10 +3,11 @@ import asyncio
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from summary_access import require_summary_access
 from downloader import normalize_url
 from subtitle_extractor import extract_subtitles
 from summarize_config import SUMMARIZE_MAX_DURATION
@@ -120,7 +121,7 @@ async def _run_chat_stream(session_id: str, message: str):
 
 
 @router.post("/summarize")
-async def summarize_video(req: SummarizeRequest):
+async def summarize_video(req: SummarizeRequest, _user=Depends(require_summary_access)):
     return StreamingResponse(
         _run_summarize_stream(req),
         media_type="text/event-stream",

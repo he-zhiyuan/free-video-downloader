@@ -3,7 +3,7 @@ import asyncio
 import json
 import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -76,6 +76,27 @@ async def _resolve_bvid(url: str) -> str:
     raise ValueError("不是有效的 B 站视频链接")
 
 
+def page_index_from_url(url: str) -> int:
+    """解析 B 站分 P 参数 ?p=N（1 起），无效时默认第 1P。"""
+    parsed = urlparse(url.strip())
+    raw = (parse_qs(parsed.query).get("p") or ["1"])[0]
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return 1
+
+
+def resolve_bilibili_page(view: dict[str, Any], url: str) -> dict[str, Any]:
+    """按 URL 中的 ?p= 选取对应分 P；越界时回退到第 1P。"""
+    pages = view.get("pages") or []
+    if not pages:
+        raise ValueError("无法获取视频分 P 信息")
+    idx = page_index_from_url(url)
+    if idx > len(pages):
+        idx = 1
+    return pages[idx - 1]
+
+
 async def _fetch_view(bvid: str) -> dict[str, Any]:
     api = f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}"
     async with httpx.AsyncClient(timeout=15) as client:
@@ -130,8 +151,9 @@ def _human_size(num: int | None) -> str:
 async def fetch_bilibili_info(url: str) -> dict[str, Any]:
     bvid = await _resolve_bvid(url)
     view = await _fetch_view(bvid)
-    cid = int(view["pages"][0]["cid"])
-    duration = int(view.get("duration") or 0)
+    page = resolve_bilibili_page(view, url)
+    cid = int(page["cid"])
+    duration = int(page.get("duration") or view.get("duration") or 0)
 
     pic = (view.get("pic") or "").strip()
     if pic.startswith("//"):
@@ -182,7 +204,8 @@ async def fetch_bilibili_stream(url: str, format_id: str) -> dict[str, Any]:
     qn = qn_from_format_id(format_id)
     bvid = await _resolve_bvid(url)
     view = await _fetch_view(bvid)
-    cid = int(view["pages"][0]["cid"])
+    page = resolve_bilibili_page(view, url)
+    cid = int(page["cid"])
     part = await _fetch_play_durl(bvid, cid, qn)
     if not part:
         raise ValueError(f"无法获取该清晰度（qn={qn}），请换其他档位")

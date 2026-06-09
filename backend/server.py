@@ -9,8 +9,12 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from main import app  # noqa: E402
+from api_auth import register_auth_routes  # noqa: E402
+from api_payment import register_payment_routes  # noqa: E402
 from api_summarize import register_summarize_routes  # noqa: E402
 
+register_auth_routes(app)
+register_payment_routes(app)
 register_summarize_routes(app)
 
 if __name__ == "__main__":

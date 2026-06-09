@@ -15,6 +15,7 @@
     "marked": "^18.0.5",
     "markmap-common": "^0.18.9",
     "markmap-view": "^0.18.12",
+    "pinia": "^3.0.4",
     "vue": "^3.5.13"
   },
   "devDependencies": {

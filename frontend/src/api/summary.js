@@ -1,6 +1,7 @@
 /**
  * AI 视频总结 SSE 客户端
  */
+import { apiHeaders } from '../utils/auth.js'
 
 function parseSseBlock(block) {
   let event = 'message'
@@ -42,18 +43,28 @@ async function consumeSse(response, onEvent) {
 export async function summarizeVideo(payload, onEvent) {
   const response = await fetch('/api/summarize', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...apiHeaders() },
     body: JSON.stringify(payload),
   })
   if (!response.ok) {
     let message = `请求失败 (${response.status})`
+    let code = ''
     try {
       const err = await response.json()
-      message = err.detail?.error || err.detail || message
+      const detail = err.detail
+      if (typeof detail === 'object' && detail) {
+        message = detail.message || detail.error || message
+        code = detail.error || ''
+        if (detail.quota) err.quota = detail.quota
+      } else {
+        message = detail || message
+      }
     } catch {
       /* ignore */
     }
-    throw new Error(typeof message === 'string' ? message : 'AI 总结请求失败')
+    const error = new Error(typeof message === 'string' ? message : 'AI 总结请求失败')
+    error.code = code
+    throw error
   }
   await consumeSse(response, onEvent)
 }
@@ -61,7 +72,7 @@ export async function summarizeVideo(payload, onEvent) {
 export async function chatAboutVideo(sessionId, message, onEvent) {
   const response = await fetch('/api/summarize/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...apiHeaders() },
     body: JSON.stringify({ session_id: sessionId, message }),
   })
   if (!response.ok) {

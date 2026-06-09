@@ -11,7 +11,12 @@ from typing import Any
 import httpx
 import yt_dlp
 
-from bilibili_cookies import bilibili_cookie_hint, load_bilibili_cookies
+from bilibili_cookies import (
+    bilibili_cookie_expired_hint,
+    bilibili_cookie_hint,
+    is_bilibili_logged_in,
+    load_bilibili_cookies,
+)
 from bilibili_parser import fetch_bilibili_stream_sync, is_bilibili_url
 from summarize_config import YTDLP_COOKIE_FILE
 
@@ -40,27 +45,82 @@ def _cookie_file_path() -> str | None:
     return None
 
 
-def _subtitle_url_matches_video(sub_url: str, aid: int, cid: int) -> bool:
-    """B 站 AI 字幕 CDN 路径应包含当前视频的 aid 与 cid，否则可能是错配字幕。"""
-    if not sub_url or sub_url.strip() in ("/", "//", "https:///", "http:///"):
+def _normalize_subtitle_url(sub_url: str) -> str:
+    sub_url = (sub_url or "").strip()
+    if sub_url.startswith("//"):
+        sub_url = "https:" + sub_url
+    return sub_url
+
+
+def _subtitle_url_usable(sub_url: str) -> bool:
+    if not sub_url or sub_url in ("https:///", "http:///"):
         return False
-    path = sub_url
+    return sub_url.startswith("http://") or sub_url.startswith("https://")
+
+
+def _subtitle_url_matches_video(sub_url: str, aid: int, cid: int) -> bool:
+    """路径含 aid+cid 时优先采用；新 CDN 链接可能不含，需靠内容校验。"""
+    if not _subtitle_url_usable(sub_url):
+        return False
     aid_s = str(aid)
     cid_s = str(cid)
-    return aid_s in path and cid_s in path
+    return aid_s in sub_url and cid_s in sub_url
+
+
+def _is_legacy_mismatched_subtitle_url(sub_url: str) -> bool:
+    """旧 /player/v2 常返回 ai_subtitle/prod 错链，内容与当前视频无关。"""
+    return "ai_subtitle/prod/" in (sub_url or "")
+
+
+def _subtitle_candidate_score(item: dict[str, Any], aid: int, cid: int) -> int:
+    sub_url = _normalize_subtitle_url(item.get("subtitle_url") or "")
+    lan = (item.get("lan") or "").lower()
+    score = 0
+    if lan in ("zh-cn", "zh-hans"):
+        score += 30
+    elif "zh" in lan:
+        score += 20
+    if _subtitle_url_matches_video(sub_url, aid, cid):
+        score += 50
+    elif "/bfs/subtitle/" in sub_url:
+        score += 20
+    if _subtitle_url_usable(sub_url):
+        score += 5
+    if _is_legacy_mismatched_subtitle_url(sub_url):
+        score -= 200
+    return score
+
+
+def _player_subtitle_api_urls(aid: int, bvid: str, cid: int) -> list[str]:
+    """仅使用 wbi/v2；旧 /player/v2 会返回错配字幕链接。"""
+    return [
+        f"https://api.bilibili.com/x/player/wbi/v2?bvid={bvid}&cid={cid}",
+        f"https://api.bilibili.com/x/player/wbi/v2?aid={aid}&cid={cid}",
+    ]
+
+
+def _segments_duration_fit(segments: list[dict[str, Any]], duration: int) -> float:
+    """字幕时间轴与视频时长的吻合度，越高越好。"""
+    if not segments or duration <= 0:
+        return 0.0
+    max_end = max(float(s.get("end") or 0) for s in segments)
+    if max_end <= 0:
+        return 0.0
+    ratio = max_end / duration
+    if ratio < 0.08:
+        return 0.0
+    if ratio > 1.2:
+        return 0.0
+    return 1.0 - min(abs(ratio - 1.0), 1.0)
 
 
 def _segments_look_valid(segments: list[dict[str, Any]], duration: int) -> bool:
-    if len(segments) < 3:
+    if len(segments) < 2:
         return False
     total_chars = sum(len(s.get("text") or "") for s in segments)
-    if total_chars < 40:
+    if total_chars < 20:
         return False
-    if duration > 30:
-        max_end = max(float(s.get("end") or 0) for s in segments)
-        if max_end < duration * 0.2:
-            return False
-    return True
+    return _segments_duration_fit(segments, duration) > 0
 
 
 def _extract_ytdlp_bilibili_subtitles(url: str) -> list[dict[str, Any]]:
@@ -112,23 +172,21 @@ def _extract_ytdlp_bilibili_subtitles(url: str) -> list[dict[str, Any]]:
 
 
 async def fetch_bilibili_subtitles(url: str) -> list[dict[str, Any]]:
-    from bilibili_parser import _fetch_view, _resolve_bvid  # noqa: PLC0415
+    from bilibili_parser import _fetch_view, _resolve_bvid, resolve_bilibili_page  # noqa: PLC0415
     from subtitle_utils import parse_bilibili_subtitle_json
 
     cookies = load_bilibili_cookies()
     bvid = await _resolve_bvid(url)
     view = await _fetch_view(bvid)
-    cid = int(view["pages"][0]["cid"])
+    page = resolve_bilibili_page(view, url)
+    cid = int(page["cid"])
     aid = int(view.get("aid") or 0)
-    duration = int(view.get("duration") or 0)
+    duration = int(page.get("duration") or view.get("duration") or 0)
 
-    apis = [
-        f"https://api.bilibili.com/x/player/v2?aid={aid}&bvid={bvid}&cid={cid}",
-        f"https://api.bilibili.com/x/player/v2?bvid={bvid}&cid={cid}",
-    ]
     candidates: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
 
-    for api in apis:
+    for api in _player_subtitle_api_urls(aid, bvid, cid):
         async with httpx.AsyncClient(timeout=15, cookies=cookies) as client:
             resp = await client.get(api, headers=_BILI_HEADERS)
             resp.raise_for_status()
@@ -138,28 +196,36 @@ async def fetch_bilibili_subtitles(url: str) -> list[dict[str, Any]]:
         subtitle = (body.get("data") or {}).get("subtitle") or {}
         items = subtitle.get("subtitles") or []
         for item in items:
-            if item not in candidates:
-                candidates.append(item)
+            sub_url = _normalize_subtitle_url(item.get("subtitle_url") or "")
+            if not sub_url or sub_url in seen_urls:
+                continue
+            if _is_legacy_mismatched_subtitle_url(sub_url):
+                continue
+            seen_urls.add(sub_url)
+            candidates.append(item)
 
-    candidates.sort(
-        key=lambda x: (
-            0 if "zh" in (x.get("lan") or "").lower() else 1,
-            0 if "ai" in (x.get("lan") or "").lower() else 1,
-        ),
-    )
+    candidates.sort(key=lambda x: _subtitle_candidate_score(x, aid, cid), reverse=True)
+
+    best_segments: list[dict[str, Any]] = []
+    best_fit = 0.0
 
     for item in candidates:
-        sub_url = (item.get("subtitle_url") or "").strip()
-        if sub_url.startswith("//"):
-            sub_url = "https:" + sub_url
-        if not _subtitle_url_matches_video(sub_url, aid, cid):
+        sub_url = _normalize_subtitle_url(item.get("subtitle_url") or "")
+        if not _subtitle_url_usable(sub_url):
             continue
         async with httpx.AsyncClient(timeout=20, cookies=cookies) as client:
             resp = await client.get(sub_url, headers=_BILI_HEADERS)
             resp.raise_for_status()
             segments = parse_bilibili_subtitle_json(resp.text)
-        if _segments_look_valid(segments, duration):
-            return segments
+        if not _segments_look_valid(segments, duration):
+            continue
+        fit = _segments_duration_fit(segments, duration)
+        if fit > best_fit:
+            best_fit = fit
+            best_segments = segments
+
+    if best_segments:
+        return best_segments
 
     # API 字幕错配或无效 → yt-dlp + Cookie 备选
     ytdlp_segments = _extract_ytdlp_bilibili_subtitles(url)
@@ -235,8 +301,16 @@ def bilibili_subtitle_unavailable_message() -> str:
     cookies = load_bilibili_cookies()
     if not cookies.get("SESSDATA"):
         return bilibili_cookie_hint()
+    if not is_bilibili_logged_in():
+        return bilibili_cookie_expired_hint()
+    whisper_hint = (
+        "也可在 backend/.env 配置 OPENAI_API_KEY，系统将自动下载音频并用 Whisper 转写。"
+        if not os.getenv("OPENAI_API_KEY")
+        else ""
+    )
     return (
-        "未能获取该 B 站视频的有效字幕（B 站 API 可能返回了错配的字幕链接）。"
-        "请在 backend/.env 配置 OPENAI_API_KEY，系统将自动下载音频并用 Whisper 转写；"
-        "或稍后重试 / 换有 CC 字幕的视频。"
+        "未能获取该 B 站视频的有效字幕。"
+        "请确认 backend 目录下 B 站 Cookie 未过期（需含 SESSDATA，建议重新从浏览器导出）；"
+        "或换一条带 CC/AI 字幕的视频后重试。"
+        + whisper_hint
     )

@@ -50,7 +50,7 @@ export const FAQ_ITEMS = [
   {
     question: 'VidGrab 免费吗？Pro 版有什么区别？',
     answer:
-      '核心视频解析与下载永久免费。Pro 版（即将上线）将提供批量下载、字幕翻译、优先队列、无广告及导图免水印等增强能力；当前可免费体验基础 AI 总结功能。',
+      '核心视频解析与下载永久免费。Pro 版为一次性买断，解锁 AI 视频总结、思维导图免水印等能力；批量下载、字幕翻译等增强功能持续迭代中。',
   },
   {
     question: '使用 VidGrab 有哪些合规注意事项？',
@@ -64,8 +64,8 @@ export const PLAN_COMPARISON = [
   { feature: '视频链接解析', free: '支持', pro: '支持' },
   { feature: '多清晰度下载', free: '支持', pro: '支持' },
   { feature: '手机 / 电脑访问', free: '支持', pro: '支持' },
-  { feature: 'AI 视频总结', free: '基础可用', pro: '增强（即将上线）' },
-  { feature: '批量下载', free: '—', pro: '支持（即将上线）' },
+  { feature: 'AI 视频总结', free: '—', pro: '支持' },
+  { feature: '批量下载', free: '—', pro: '即将上线' },
   { feature: '字幕导出与翻译', free: '基础导出', pro: '增强（即将上线）' },
-  { feature: '思维导图免水印', free: '—', pro: '支持（即将上线）' },
+  { feature: '思维导图免水印', free: '—', pro: '支持' },
 ]

@@ -137,9 +137,12 @@ Events：`chat_delta` → `chat_done` → `done` | `error`
 ## 6. B 站字幕修复要点
 
 1. 总结/字幕不走 yt-dlp 主路径，避免 412
-2. player API 未登录常返回 0 条字幕 → 需 Cookie（SESSDATA）
-3. CDN 字幕 URL 校验 aid/cid，错配时 fallback yt-dlp + Cookie
-4. Cookie 文件勿提交 Git（`.gitignore` 已忽略 `cookies*.txt`）
+2. 仅使用 **`/x/player/wbi/v2`** 获取字幕列表；旧 `/x/player/v2` 会返回 `ai_subtitle/prod/` 错链（其他视频字幕）
+3. 未登录时 wbi API 常返回 0 条 → 需 Cookie（`SESSDATA`）；`bilibili_cookies.py` 通过 `nav` 接口检测过期
+4. 分 P：按 URL 中 `?p=N` 选取对应 `cid` 与分 P 时长（`resolve_bilibili_page`）
+5. 下载字幕后校验时间轴与视频时长吻合度（8%～120%），多条候选取最吻合的中文字幕
+6. 仍无效时 fallback：yt-dlp + Cookie → Whisper ASR
+7. Cookie 文件勿提交 Git（`.gitignore` 已忽略 `cookies*.txt`）
 
 ---
 
