@@ -3,6 +3,7 @@ import { ref, computed, nextTick, defineAsyncComponent, onMounted, onBeforeUnmou
 import { summarizeVideo, chatAboutVideo, formatTimestamp } from '../api/summary.js'
 import { downloadSegmentsAs, SUBTITLE_FORMATS } from '../utils/subtitleExport.js'
 import { useUserStore } from '../stores/user.js'
+import { formatTrialAfterUse, formatTrialButtonSuffix } from '../utils/trialQuota.js'
 import MarkdownContent from './MarkdownContent.vue'
 import SummaryContent from './SummaryContent.vue'
 
@@ -28,6 +29,7 @@ const tabs = [
 const loading = ref(false)
 const stage = ref('')
 const error = ref('')
+const trialFeedback = ref('')
 const started = ref(false)
 
 const segments = ref([])
@@ -93,34 +95,17 @@ const showPanel = computed(
 
 const canUseSummary = computed(() => userStore.canUseSummary)
 
-const trialHint = computed(() => {
-  if (userStore.isPro) return ''
-  if (!userStore.authReady) return ''
+const trialHint = computed(() => userStore.trialQuotaHint)
 
-  const q = userStore.summaryQuota
-  if (!q) return ''
-
-  const remaining = q.trial_remaining ?? 0
-  const limit = q.trial_limit ?? (q.is_guest ? 1 : 3)
-
-  if (remaining > 0) {
-    if (!q.is_guest) {
-      return `免费试用剩余 ${remaining}/${limit} 次`
-    }
-    return `访客免费试用 ${remaining}/${limit} 次（登录后可享 3 次）`
-  }
-
-  if (!q.is_guest) {
-    return '免费试用已用完，升级 Pro 解锁无限 AI 总结'
-  }
-  return '访客试用已用完，请登录或升级 Pro'
-})
+const trialStatusLine = computed(() => trialFeedback.value || trialHint.value)
 
 const summarizeButtonLabel = computed(() => {
   if (loading.value) return '分析中…'
   if (started.value) return '重新总结'
   if (canUseSummary.value) {
-    return userStore.isPro ? '开始 AI 总结' : '免费试用 AI 总结'
+    if (userStore.isPro) return '开始 AI 总结'
+    const suffix = formatTrialButtonSuffix(userStore.summaryQuota)
+    return `免费试用 AI 总结${suffix}`
   }
   return '升级 Pro 解锁'
 })
@@ -131,6 +116,7 @@ function goUpgrade() {
 
 function resetState() {
   error.value = ''
+  trialFeedback.value = ''
   segments.value = []
   transcriptSource.value = ''
   summary.value = ''
@@ -204,8 +190,13 @@ async function handleSummarize() {
   } catch (err) {
     if (gen === summarizeGeneration) {
       if (err.code === 'TRIAL_EXHAUSTED' || err.code === 'PRO_REQUIRED') {
-        error.value = err.message || '试用次数已用完，请升级 Pro'
-        await userStore.fetchSummaryQuota()
+        if (err.quota) {
+          userStore.summaryQuota = err.quota
+        } else {
+          await userStore.fetchSummaryQuota()
+        }
+        trialFeedback.value = formatTrialAfterUse(userStore.summaryQuota)
+        error.value = trialFeedback.value || err.message || '试用次数已用完，请升级 Pro'
       } else {
         error.value = err.message || 'AI 总结失败'
       }
@@ -215,6 +206,9 @@ async function handleSummarize() {
       loading.value = false
       stage.value = ''
       await userStore.fetchSummaryQuota()
+      if (!error.value && !userStore.isPro && userStore.summaryQuota) {
+        trialFeedback.value = formatTrialAfterUse(userStore.summaryQuota)
+      }
     }
   }
 }
@@ -282,32 +276,48 @@ onBeforeUnmount(() => {
     >
       <!-- 嵌入模式：Tab 栏 + 重新总结 -->
       <template v-if="embedded && showPanel">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-section px-4 py-2">
-          <div class="tabs-scroll flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <div class="border-b border-border bg-bg-section px-4 py-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="tabs-scroll flex min-w-0 flex-1 gap-1 overflow-x-auto">
+              <button
+                v-for="tab in tabs"
+                :key="tab.id"
+                type="button"
+                class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition"
+                :class="
+                  activeTab === tab.id
+                    ? 'bg-white text-primary shadow-sm'
+                    : 'text-text-secondary hover:text-primary'
+                "
+                @click="switchTab(tab.id)"
+              >
+                {{ tab.label }}
+              </button>
+            </div>
             <button
-              v-for="tab in tabs"
-              :key="tab.id"
+              v-if="canUseSummary"
               type="button"
-              class="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition"
-              :class="
-                activeTab === tab.id
-                  ? 'bg-white text-primary shadow-sm'
-                  : 'text-text-secondary hover:text-primary'
-              "
-              @click="switchTab(tab.id)"
+              :disabled="loading"
+              class="shrink-0 rounded-full border border-primary/30 bg-white px-4 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-light disabled:opacity-60"
+              @click="handleSummarize"
             >
-              {{ tab.label }}
+              {{ loading ? '分析中…' : '重新总结' }}
+            </button>
+            <button
+              v-else-if="!userStore.isPro"
+              type="button"
+              class="shrink-0 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-dark"
+              @click="goUpgrade"
+            >
+              升级 Pro
             </button>
           </div>
-          <button
-            v-if="canUseSummary"
-            type="button"
-            :disabled="loading"
-            class="shrink-0 rounded-full border border-primary/30 bg-white px-4 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-light disabled:opacity-60"
-            @click="handleSummarize"
+          <p
+            v-if="trialStatusLine && !userStore.isPro"
+            class="mt-1.5 text-xs font-medium text-primary"
           >
-            {{ loading ? '分析中…' : '重新总结' }}
-          </button>
+            {{ trialStatusLine }}
+          </p>
         </div>
       </template>
 
@@ -322,8 +332,8 @@ onBeforeUnmount(() => {
             <p class="mt-1 text-xs text-text-secondary">
               快速了解视频大纲、核心要点与知识结构
             </p>
-            <p v-if="trialHint && !userStore.isPro" class="mt-1 text-xs text-primary">
-              {{ trialHint }}
+            <p v-if="trialStatusLine && !userStore.isPro" class="mt-1 text-xs text-primary">
+              {{ trialStatusLine }}
             </p>
           </div>
           <button
@@ -553,10 +563,10 @@ onBeforeUnmount(() => {
         <p class="text-sm text-text-secondary">
           {{ canUseSummary
             ? '获取视频大纲、字幕转录、思维导图与 AI 对话能力。'
-            : '免费试用次数已用完，升级 Pro 可无限使用。' }}
+            : '试用额度已用完，升级 Pro 可无限使用。' }}
         </p>
-        <p v-if="trialHint && !userStore.isPro" class="mt-2 text-xs font-medium text-primary">
-          {{ trialHint }}
+        <p v-if="trialStatusLine && !userStore.isPro" class="mt-2 text-xs font-medium text-primary">
+          {{ trialStatusLine }}
         </p>
         <button
           type="button"
@@ -566,8 +576,8 @@ onBeforeUnmount(() => {
         >
           {{ canUseSummary ? summarizeButtonLabel : '升级 Pro' }}
         </button>
-        <p v-if="!userStore.isLoggedIn && canUseSummary" class="mt-3 text-xs text-text-muted">
-          无需登录即可试用；登录后享 3 次免费机会
+        <p v-if="!userStore.isLoggedIn && canUseSummary && trialHint" class="mt-3 text-xs text-text-muted">
+          {{ trialHint }}
         </p>
       </div>
     </div>

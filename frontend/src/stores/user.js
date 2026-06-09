@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import * as authApi from '../api/auth.js'
 import { createCheckout } from '../api/payment.js'
 import { getToken, setToken } from '../utils/auth.js'
+import { formatTrialQuotaHint } from '../utils/trialQuota.js'
 
 export const useUserStore = defineStore('user', () => {
   const user = ref(null)
@@ -34,6 +35,11 @@ export const useUserStore = defineStore('user', () => {
       return (user.value.summary_trial_remaining ?? 0) > 0
     }
     return false
+  })
+
+  const trialQuotaHint = computed(() => {
+    if (isPro.value || !authReady.value) return ''
+    return formatTrialQuotaHint(summaryQuota.value)
   })
 
   async function fetchSummaryQuota() {
@@ -161,6 +167,7 @@ export const useUserStore = defineStore('user', () => {
     isLoggedIn,
     isPro,
     trialRemaining,
+    trialQuotaHint,
     canUseSummary,
     init,
     fetchMe,

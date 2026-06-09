@@ -49,13 +49,14 @@ export async function summarizeVideo(payload, onEvent) {
   if (!response.ok) {
     let message = `请求失败 (${response.status})`
     let code = ''
+    let quota = null
     try {
-      const err = await response.json()
-      const detail = err.detail
+      const body = await response.json()
+      const detail = body.detail
       if (typeof detail === 'object' && detail) {
         message = detail.message || detail.error || message
         code = detail.error || ''
-        if (detail.quota) err.quota = detail.quota
+        quota = detail.quota || null
       } else {
         message = detail || message
       }
@@ -64,6 +65,7 @@ export async function summarizeVideo(payload, onEvent) {
     }
     const error = new Error(typeof message === 'string' ? message : 'AI 总结请求失败')
     error.code = code
+    if (quota) error.quota = quota
     throw error
   }
   await consumeSse(response, onEvent)
